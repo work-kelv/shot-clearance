@@ -38,7 +38,8 @@ export function threats(s: DrillScenario): [Threat, Threat] {
   }
   // Crosscourt goes to the opposite side; from a wide position it can be sharper and shorter.
   const cc = o.x > 0 ? -1 : 1;
-  const wide = Math.abs(o.x) > 3;
+  // From wide, or from inside the court, they can angle it sharper and shorter.
+  const wide = Math.abs(o.x) > 3 || o.y < 10;
   return [
     { label: passing ? 'crosscourt pass' : 'crosscourt', from: o, to: { x: cc * 3.5, y: wide && !passing ? -8.8 : deep } },
     { label: passing ? 'line pass' : 'down the line', from: o, to: { x: -cc * 3.4, y: deep } },
@@ -65,6 +66,8 @@ export function idealDepth(s: DrillScenario): DepthRule {
     return i.bounceHeight === 'high'
       ? { y: baseline - 1.2, why: 'Kick serve: step back and let it drop into your strike zone.', move: 'step back' }
       : { y: baseline + 0.5, why: 'Soft second serve: step inside the baseline and take time away.', move: 'step in' };
+  if (i.origin.y > COURT.halfLength + 1.4 && i.bounceHeight !== 'high')
+    return { y: baseline + 0.5, why: 'They are hitting from far behind their baseline: the ball takes longer and lands shorter. Hold a step inside.', move: 'step in' };
   if (i.shotType === 'slice') return { y: baseline + 0.6, why: 'Slice stays low and dies: step in to meet it before it drops.', move: 'step in' };
   if (i.bounceHeight === 'high') return { y: baseline - 1.4, why: 'Heavy topspin kicks high: step back so you meet it as it comes down.', move: 'step back' };
   if (i.shotType === 'flat' && i.paceKmh >= 110) return { y: baseline - 1.0, why: 'Flat pace: a deeper start buys the extra time to reach it.', move: 'step back' };

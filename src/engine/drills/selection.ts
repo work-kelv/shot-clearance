@@ -13,7 +13,7 @@ import { computeHeatmap } from '../heatmapCalculator';
 import { clamp } from '../mathUtils';
 import type { PlayerProfile } from '../shotModels';
 import { placementInput } from './placement';
-import { CONTACT_HEIGHT, INTENT_LABEL, cardsOf, type DrillGrade, type DrillScenario, type Intent } from './scenarios';
+import { CONTACT_HEIGHT, INTENT_LABEL, cardsOf, oppZone, type DrillGrade, type DrillScenario, type Intent } from './scenarios';
 
 export interface Situation {
   low: boolean;
@@ -29,6 +29,10 @@ export interface Situation {
   inside: boolean;
   net: boolean;
   slowBall: boolean;
+  /** Where the opponent is: in the service boxes, in no man's land, or pinned deep. */
+  oppNet: boolean;
+  oppMid: boolean;
+  oppDeep: boolean;
 }
 
 export function situation(s: DrillScenario): Situation {
@@ -46,6 +50,9 @@ export function situation(s: DrillScenario): Situation {
     inside: y > -10,
     net: s.volley === true || y > -5,
     slowBall: i.paceKmh < 100 && i.shotType !== '1st-serve',
+    oppNet: oppZone(s) === 'net',
+    oppMid: oppZone(s) === 'no-mans-land',
+    oppDeep: oppZone(s) === 'deep',
   };
 }
 
@@ -63,27 +70,36 @@ function odds(intent: Intent, q: Situation): Odds {
     case 'drive':
       return {
         miss: 0.08 + b(q.low, 0.14) + b(q.high, 0.1) + b(q.stretched, 0.22) + b(q.stretched && q.rushed, 0.1) + b(q.jammed, 0.24) + b(q.rushed, 0.16) + b(q.deep, 0.08) + b(q.backpedaling, 0.1) + b(q.net, 0.3),
-        attack: 0.22 + b(q.deep, 0.08) + b(q.stretched, 0.1) - b(q.steppingIn || q.inside, 0.08) + b(q.net, 0.2),
+        attack:
+          0.22 + b(q.deep, 0.08) + b(q.stretched, 0.1) - b(q.steppingIn || q.inside, 0.08) + b(q.net, 0.2) +
+          // A pass: fine when set, a gift to the volleyer when stretched. Dipped at the feet of someone in no man's land.
+          b(q.oppNet, 0.06) + b(q.oppNet && (q.stretched || q.deep || q.jammed), 0.3) - b(q.oppMid, 0.1) - b(q.oppDeep, 0.06),
       };
     case 'slice':
       return {
         miss: 0.07 + b(q.high, 0.1) + b(q.jammed, 0.1) + b(q.rushed, 0.06) + b(q.rushed && !q.low, 0.06) + b(q.net, 0.1),
-        attack: 0.36 - b(q.low, 0.06) + b(q.high, 0.08) + b(q.inside, 0.12) + b(q.net, 0.1) - b(q.stretched, 0.04),
+        attack: 0.36 - b(q.low, 0.06) + b(q.high, 0.08) + b(q.inside, 0.12) + b(q.net, 0.1) - b(q.stretched, 0.04) + b(q.oppNet, 0.2) + b(q.oppDeep, 0.1),
       };
     case 'block':
       return {
         miss: 0.07 + b(q.slowBall && !q.net, 0.06) + b(q.stretched, 0.06) + b(q.high, 0.08) + b(q.low && !q.net, 0.06) + b(calm, 0.14),
-        attack: 0.44 + b(q.slowBall && !q.net, 0.16) - b(q.rushed, 0.12) - b(q.net, 0.16) + b(calm, 0.16),
+        attack: 0.44 + b(q.slowBall && !q.net, 0.16) - b(q.rushed, 0.12) - b(q.net, 0.16) + b(calm, 0.16) + b(q.oppNet, 0.24) + b(q.oppNet && q.stretched, 0.1) - b(q.oppMid && q.rushed, 0.12) + b(q.oppDeep, 0.1),
       };
     case 'loop':
       return {
         miss: 0.06 + b(q.low, 0.14) + b(q.stretched, 0.26) + b(q.jammed, 0.3) + b(q.rushed, 0.14) + b(q.inside, 0.06) + b(q.net, 0.4),
-        attack: 0.36 - b(q.deep || q.backpedaling, 0.14) + b(q.inside, 0.22) + b(q.net, 0.3) - b(q.high, 0.04),
+        attack: 0.36 - b(q.deep || q.backpedaling, 0.14) + b(q.inside, 0.22) + b(q.net, 0.3) - b(q.high, 0.04) + b(q.oppNet, 0.3) + b(q.oppMid, 0.06) + b(q.oppDeep, 0.16),
       };
     case 'approach':
       return {
         miss: 0.1 + b(q.low, 0.06) + b(q.high, 0.06) + b(q.stretched, 0.22) + b(q.jammed, 0.2) + b(q.rushed, 0.14) + b(!q.inside, 0.12) + b(q.deep || q.backpedaling, 0.12) - b(q.steppingIn, 0.04) + b(q.net, 0.25),
-        attack: 0.28 + b(!q.inside, 0.34) - b(q.steppingIn, 0.06),
+        attack: 0.28 + b(!q.inside, 0.34) - b(q.steppingIn, 0.06) - b(q.oppDeep, 0.12) + b(q.oppNet, 0.3),
+      };
+    case 'lob':
+      // Only worth it over a net player; against a baseliner it is a floater they can attack.
+      return {
+        miss: 0.14 + b(q.low, 0.06) + b(q.jammed, 0.2) + b(q.rushed, 0.06) + b(q.inside, 0.1) + b(q.net, 0.2),
+        attack: q.oppNet ? 0.24 + b(q.rushed && !q.stretched, 0.06) : 0.6 - b(q.oppMid, 0.1),
       };
   }
 }
@@ -116,6 +132,13 @@ export function intentOdds(s: DrillScenario, anchor = 1): IntentOdds[] {
 export function coachRule(s: DrillScenario): string {
   const q = situation(s);
   if (q.net) return 'At the net with a low ball: block it, compact and firm. No swing.';
+  if (q.oppNet)
+    return q.stretched || q.deep || q.jammed
+      ? 'Under pressure against a net player → lob over them. A pass from here has to be perfect.'
+      : 'Balanced against a net player → pass, low and hard, away from them.';
+  if (q.oppMid && q.rushed) return 'They are closing in and you are rushed → chip it low at their feet.';
+  if (q.oppMid) return "Opponent stuck in no man's land → drive it low at their feet so they have to volley up.";
+  if (q.oppDeep && !q.stretched && !q.jammed) return 'Opponent pinned deep → step in and attack the open court, or come to the net.';
   if (q.stretched && q.low) return 'Stretched and low → slice. It reaches further and stays low.';
   if (q.jammed || (q.rushed && !q.low)) return 'Jammed or rushed by pace → block. Short swing, use their pace.';
   if (q.stretched && q.low === false) return 'Stretched and rushed → block it deep; save the big swing for a balanced ball.';
@@ -156,6 +179,7 @@ const ARC_SHAPE: Record<Intent, { clear: number; depth: number }> = {
   block: { clear: 0.6, depth: 7.2 },
   loop: { clear: 2.6, depth: 10.6 },
   approach: { clear: 0.7, depth: 9.4 },
+  lob: { clear: 4.6, depth: 10.8 },
 };
 
 /** A parabola from contact height, over the net with the intent's clearance, to its landing depth. */

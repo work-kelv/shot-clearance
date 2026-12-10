@@ -18,8 +18,10 @@ import {
   INTENT_BLURB,
   INTENT_LABEL,
   PRESSURE_LABEL,
+  OPP_ZONE_LABEL,
   SCENARIOS,
   cardsOf,
+  oppZone,
   incomingBadge,
   orient,
   randomScenario,
@@ -235,6 +237,7 @@ export function DrillsView({ trainer, profiles, onProfile, display }: Props) {
             <div className="flex flex-wrap gap-1.5">
               <Chip tone="amber">{incomingBadge(s)}</Chip>
               <Chip>{PRESSURE_LABEL[s.incoming.timePressure]}</Chip>
+              {oppZone(s) !== 'baseline' && <Chip tone="rose">{OPP_ZONE_LABEL[oppZone(s)]}</Chip>}
               {trainer === 'placement' && <Chip tone="lime">Your stroke: {stroke.label} (auto)</Chip>}
             </div>
             {trainer === 'selection' && (
@@ -406,7 +409,7 @@ function PlacementExplain({ r }: { r: PlacementResult }) {
   );
 }
 
-const INTENT_COLOUR: Record<Intent, string> = { drive: '#facc15', slice: '#38bdf8', block: '#c4b5fd', loop: '#4ade80', approach: '#fb923c' };
+const INTENT_COLOUR: Record<Intent, string> = { drive: '#facc15', slice: '#38bdf8', block: '#c4b5fd', loop: '#4ade80', approach: '#fb923c', lob: '#f472b6' };
 
 function SelectionExplain({ r, scenario: s }: { r: SelectionResult; scenario: DrillScenario }) {
   return (
@@ -456,7 +459,10 @@ function ArcChart({ scenario: s, r }: { scenario: DrillScenario; r: SelectionRes
   const W = 330;
   const H = 140;
   const pad = 6;
-  const maxH = 3.8;
+  // Tall enough for the highest arc (a lob peaks well above a drive).
+  let peak = 0;
+  for (const { arc } of arcs) for (let i = 0; i <= 40; i++) peak = Math.max(peak, arc.h((arc.length * i) / 40));
+  const maxH = Math.max(3.8, peak + 0.3);
   const x = (d: number) => pad + (d / maxL) * (W - 2 * pad);
   const y = (h: number) => H - 14 - (Math.min(h, maxH) / maxH) * (H - 24);
   const net = arcs[0]!.arc.netDist;
@@ -602,9 +608,11 @@ function Card({ step, title, children }: { step: string; title: string; children
   );
 }
 
-function Chip({ children, tone }: { children: ReactNode; tone?: 'amber' | 'lime' }) {
+function Chip({ children, tone }: { children: ReactNode; tone?: 'amber' | 'lime' | 'rose' }) {
   const cls =
-    tone === 'amber' ? 'border-amber-400/70 font-medium text-white' : tone === 'lime' ? 'border-lime-300/50 text-white' : 'border-white/20 text-slate-300';
+    tone === 'rose'
+      ? 'border-rose-300/60 font-medium text-white'
+      : tone === 'amber' ? 'border-amber-400/70 font-medium text-white' : tone === 'lime' ? 'border-lime-300/50 text-white' : 'border-white/20 text-slate-300';
   return <span className={`rounded-full border px-2 py-0.5 text-[11px] ${cls}`}>{children}</span>;
 }
 

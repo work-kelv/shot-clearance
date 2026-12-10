@@ -36,17 +36,18 @@ export const BALANCE_LABEL: Record<Balance, string> = {
   backpedaling: 'Backpedalling',
 };
 
-/** The five stroke intents of the Shot Selection trainer. */
-export type Intent = 'drive' | 'slice' | 'block' | 'loop' | 'approach';
+/** The stroke intents of the Shot Selection trainer (the lob only against a net player). */
+export type Intent = 'drive' | 'slice' | 'block' | 'loop' | 'approach' | 'lob';
 export const INTENT_LABEL: Record<Intent, string> = {
   drive: 'Topspin Drive',
   slice: 'Defensive Slice',
   block: 'Compact Chip / Block',
   loop: 'High Heavy Loop',
   approach: 'Approach Shot',
+  lob: 'Topspin Lob',
 };
 /** Cards are always shown in this order, so position never hints at the answer. */
-export const INTENT_ORDER: Intent[] = ['drive', 'slice', 'block', 'loop', 'approach'];
+export const INTENT_ORDER: Intent[] = ['drive', 'slice', 'block', 'loop', 'approach', 'lob'];
 export const cardsOf = (s: DrillScenario): Intent[] => INTENT_ORDER.filter((k) => s.cards[k] !== undefined);
 
 export const INTENT_BLURB: Record<Intent, string> = {
@@ -55,6 +56,7 @@ export const INTENT_BLURB: Record<Intent, string> = {
   block: 'Short backswing, use their pace, aim middle-deep.',
   loop: 'High over the net, heavy and deep, resets the point.',
   approach: 'Hit through it and follow it to the net.',
+  lob: 'Up over their racquet, lands deep behind them.',
 };
 
 export type DrillGrade = 'go' | 'risky' | 'avoid';
@@ -82,6 +84,8 @@ export interface DrillScenario {
   balance: Balance;
   /** True when you meet it out of the air at the net. */
   volley?: boolean;
+  /** Where the opponent is when your shot arrives, if not near where they hit from (e.g. closing the net). */
+  oppAt?: Vec2;
   /** Serve returns: which court you return from. */
   serveSide?: ServeSide;
   incoming: IncomingState;
@@ -118,6 +122,30 @@ export const footworkOf = (s: DrillScenario): Footwork => FOOTWORK[s.balance];
 
 export const isServe = (s: DrillScenario) => s.incoming.shotType === '1st-serve' || s.incoming.shotType === '2nd-serve';
 
+/** Where the opponent is when your shot arrives: a server stays back, a rally hitter recovers toward the middle. */
+export function opponentAt(s: DrillScenario): Vec2 {
+  if (s.oppAt) return s.oppAt;
+  const o = s.incoming.origin;
+  if (isServe(s)) return { x: o.x, y: Math.max(11.6, o.y - 0.3) };
+  return { x: o.x * 0.55, y: Math.max(11.4, o.y) };
+}
+
+export type OppZone = 'net' | 'no-mans-land' | 'baseline' | 'deep';
+export const OPP_ZONE_LABEL: Record<OppZone, string> = {
+  net: 'Opponent at the net',
+  'no-mans-land': "Opponent in no man's land",
+  baseline: 'Opponent on the baseline',
+  deep: 'Opponent deep behind the baseline',
+};
+/** Service boxes = at the net; from the service line to about a metre inside the baseline = no man's land. */
+export function oppZone(s: DrillScenario): OppZone {
+  const y = opponentAt(s).y;
+  if (y < 5.6) return 'net';
+  if (y < 10.6) return 'no-mans-land';
+  if (y > 13.3) return 'deep';
+  return 'baseline';
+}
+
 /** "1st serve · 180 km/h · waist high" */
 export function incomingBadge(s: DrillScenario): string {
   const i = s.incoming;
@@ -133,11 +161,12 @@ export function orient(s: DrillScenario, you: PlayerProfile): DrillScenario {
     ...s,
     contact: m(s.contact),
     serveSide: side,
+    oppAt: s.oppAt && m(s.oppAt),
     incoming: { ...s.incoming, origin: m(s.incoming.origin), landingSpot: m(s.incoming.landingSpot) },
   };
 }
 
-// ── The 18 curated drills (right-hander vs right-hander) ─────────────────────
+// ── The curated drills (right-hander vs right-hander) ─────────────────────
 const SRV_DEUCE = serverPosition('deuce');
 const SRV_AD = serverPosition('ad');
 
@@ -442,6 +471,93 @@ export const SCENARIOS: DrillScenario[] = [
       selection: 'A low ball at the net: short, firm block volley. No swing.',
     },
   },
+  // Opponent off the baseline: deep, in no man's land, at the net
+  {
+    id: 'ret-serve-volley',
+    title: 'Returning against serve-and-volley',
+    category: 'returns',
+    serveSide: 'deuce',
+    prompt: 'They serve and charge the net. By the time you hit, they are arriving at the service line.',
+    contact: { x: 2.9, y: -12.2 },
+    wing: 'forehand',
+    balance: 'balanced',
+    oppAt: { x: 0.4, y: 6.6 },
+    incoming: { origin: SRV_DEUCE, landingSpot: { x: 2.6, y: -5.3 }, shotType: '1st-serve', paceKmh: 150, bounceHeight: 'waist', timePressure: 'rushed' },
+    cards: { block: 'go', drive: 'risky', loop: 'avoid', lob: 'avoid' },
+    coach: {
+      positioning: 'Against a serve-and-volleyer, still split the wide and T serves. A metre back is enough: their serve is a little slower so they can follow it in.',
+      placement: 'Chip it low at their feet as they arrive. A ball they have to volley up from below the net cannot hurt you.',
+      selection: 'Rushed, with them closing: a compact chip, dipping at their feet. A big swing or a lob gives them an easy first volley.',
+    },
+  },
+  {
+    id: 'neu-opp-deep',
+    title: 'They are pinned deep behind the baseline',
+    category: 'neutral',
+    prompt: 'Your heavy crosscourt pushed them 3 m behind their baseline. Their slow reply lands short on your forehand.',
+    contact: { x: 1.6, y: -9.6 },
+    wing: 'forehand',
+    balance: 'stepping-in',
+    oppAt: { x: -1.6, y: 14.4 },
+    incoming: { origin: { x: -2.8, y: 14.8 }, landingSpot: { x: 1.2, y: -8.4 }, shotType: 'topspin', paceKmh: 70, bounceHeight: 'waist', timePressure: 'plenty' },
+    cards: { drive: 'go', loop: 'avoid', block: 'avoid', approach: 'go' },
+    coach: {
+      positioning: 'When they hit from far behind their baseline, the ball is slower and often lands short: hold a step inside your baseline, on the bisector.',
+      placement: 'They are far back, so the short angles and the open court are wide open. Attack the space, not the player.',
+      selection: 'They are pinned deep and the ball sits up: step in and attack or come to the net. A loop just lets them recover.',
+    },
+  },
+  {
+    id: 'neu-opp-nml',
+    title: "They are stuck in no man's land",
+    category: 'neutral',
+    prompt: "Their approach floats; they stopped a metre behind the service line, in no man's land.",
+    contact: { x: -2.4, y: -11.8 },
+    wing: 'backhand',
+    balance: 'balanced',
+    oppAt: { x: 0.6, y: 8.2 },
+    incoming: { origin: { x: 1.6, y: 9.4 }, landingSpot: { x: -2.0, y: -9.8 }, shotType: 'topspin', paceKmh: 85, bounceHeight: 'waist', timePressure: 'plenty' },
+    cards: { drive: 'go', slice: 'risky', block: 'avoid', loop: 'risky' },
+    coach: {
+      positioning: 'They are hitting from inside the court, so their angles are sharper and you get less time: hold just behind the baseline on the bisector.',
+      placement: 'Make them play from their feet: dip it low through the middle, or go past them deep into the corner.',
+      selection: "Balanced, waist high, opponent in no man's land: drive it down at their feet so they have to volley up.",
+    },
+  },
+  {
+    id: 'def-opp-net-pass',
+    title: 'Passing shot: they are at the net',
+    category: 'defense',
+    prompt: 'They approached and are now in the service box, close to the net. Their approach sits up on your forehand.',
+    contact: { x: 3.2, y: -11.9 },
+    wing: 'forehand',
+    balance: 'balanced',
+    oppAt: { x: 1.3, y: 3.4 },
+    incoming: { origin: { x: 2.2, y: 7.6 }, landingSpot: { x: 2.7, y: -9.8 }, shotType: 'topspin', paceKmh: 90, bounceHeight: 'waist', timePressure: 'normal' },
+    cards: { drive: 'go', slice: 'avoid', block: 'avoid', lob: 'risky' },
+    coach: {
+      positioning: 'As they hit an approach from mid-court, stay on the bisector of their line and crosscourt approaches, just behind the baseline: you need the time to pass.',
+      placement: 'They are covering the line, so dip it crosscourt, low over the net and away from them. Anything near the middle or down their line is an easy volley.',
+      selection: 'Balanced on a waist-high ball against a net player: pass, low and hard. Floating it in with a slice or block feeds the volley.',
+    },
+  },
+  {
+    id: 'def-opp-net-lob',
+    title: 'Stretched wide, opponent tight to the net',
+    category: 'defense',
+    prompt: 'A sharp approach drags you wide on your backhand, and they have closed right in on the net.',
+    contact: { x: -5.0, y: -12.6 },
+    wing: 'backhand',
+    balance: 'stretched',
+    oppAt: { x: -0.4, y: 2.4 },
+    incoming: { origin: { x: -1.4, y: 7.8 }, landingSpot: { x: -3.6, y: -10.2 }, shotType: 'topspin', paceKmh: 100, bounceHeight: 'waist', timePressure: 'rushed' },
+    cards: { drive: 'avoid', slice: 'risky', block: 'avoid', lob: 'go' },
+    coach: {
+      positioning: 'When they approach from inside the court, cover both lines: the bisector sits nearer the middle than you think.',
+      placement: 'They are tight to the net, so the deep court behind them is empty. Lift it deep down the line, over them and away from the side they are covering.',
+      selection: 'Stretched and on the run against someone tight to the net: lob. A pass from here has to be perfect; the lob only has to be high.',
+    },
+  },
 ];
 
 export const scenarioById = (id: string) => SCENARIOS.find((s) => s.id === id);
@@ -461,6 +577,7 @@ export function randomScenario(pool: DrillScenario[], rand: () => number = Math.
     id: `${base.id}~${Math.floor(rand() * 1e6)}`,
     random: true,
     contact: nudge(base.contact),
+    oppAt: base.oppAt && nudge(base.oppAt, -0.8),
     incoming: {
       ...i,
       // A server stands where they stand; rally hitters move around.

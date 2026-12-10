@@ -3,7 +3,7 @@ import { useId, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { CELL_DEPTH, CELL_WIDTH, COURT, cellIdAt, clampToBounds, type Vec2 } from '../../engine/courtGeometry';
 import type { CellResult, HeatmapMode, HeatmapResult } from '../../engine/heatmapCalculator';
 import { POSITION_TOL, positioningAnswer, type PositioningAnswer } from '../../engine/drills/positioning';
-import { incomingBadge, type DrillScenario } from '../../engine/drills/scenarios';
+import { incomingBadge, opponentAt, type DrillScenario } from '../../engine/drills/scenarios';
 import type { TrainerId } from '../../engine/drills/tracker';
 import { AngleLabel, CourtLinesAndNet, CourtSurface, HeatmapImage, PlayerMarker, S, capture, makeView, pointerToWorld, useHeatmapImage } from '../courtDraw';
 import type { DisplaySettings } from '../heatmapColors';
@@ -65,6 +65,9 @@ export function DrillCourt({ trainer, scenario: s, display, pick, onPick, commit
   // In positioning the ball has not been hit yet; elsewhere it is on its way to you.
   const showIncoming = trainer !== 'positioning';
   const you = trainer === 'positioning' ? pick : s.contact;
+  // In positioning they are still striking; otherwise show where they are when your shot arrives.
+  const oppNow = opponentAt(s);
+  const moved = trainer !== 'positioning' && Math.hypot(oppNow.x - o.x, oppNow.y - o.y) > 1.2;
 
   return (
     <svg
@@ -136,7 +139,14 @@ export function DrillCourt({ trainer, scenario: s, display, pick, onPick, commit
         </g>
       )}
 
-      <PlayerMarker v={v} role="opponent" p={o} label="Opp" fill="#fda4af" text="#3b0a14" draggable={false} />
+      {/* Where they hit from, and (once the ball is on its way to you) where they have moved to. */}
+      {moved && (
+        <g pointerEvents="none">
+          <PlayerMarker v={v} role="opp-hit" p={o} label="Opp" fill="#fda4af" text="#3b0a14" draggable={false} ghost />
+          <line x1={sx(o.x)} y1={sy(o.y)} x2={sx(oppNow.x)} y2={sy(oppNow.y)} stroke="#fda4af" strokeWidth={2} strokeDasharray="4 4" markerEnd={`url(#arw${uid})`} />
+        </g>
+      )}
+      <PlayerMarker v={v} role="opponent" p={moved ? oppNow : o} label="Opp" fill="#fda4af" text="#3b0a14" draggable={false} />
       <AngleLabel x={sx(o.x)} y={sy(o.y) - 26} color="#fde68a" size={10} text={incomingBadge(s)} />
 
       {/* Positioning answer. */}

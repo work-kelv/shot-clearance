@@ -6,7 +6,9 @@
 import { cellIdAt, type Vec2 } from '../courtGeometry';
 import { computeHeatmap, HEATMAP_MODES, type CellResult, type HeatmapMode, type HeatmapResult, type ScenarioInput } from '../heatmapCalculator';
 import { autoShot, type PlayerProfile, type ShotTypeId } from '../shotModels';
-import { CONTACT_HEIGHT, footworkOf, incomingBall, isServe, type DrillGrade, type DrillScenario } from './scenarios';
+import { CONTACT_HEIGHT, footworkOf, incomingBall, opponentAt, type DrillGrade, type DrillScenario } from './scenarios';
+
+export { opponentAt };
 
 /** Score bands (0–100, scaled so the best target is 100): Go ≥ 80, Risky 55–79, Avoid < 55. */
 export const PLACEMENT_BANDS = { go: 80, risky: 55 };
@@ -19,13 +21,6 @@ export function drillStroke(s: DrillScenario): ShotTypeId {
     heightM: CONTACT_HEIGHT[s.incoming.bounceHeight],
     footwork: footworkOf(s),
   });
-}
-
-/** Where the opponent is when your shot arrives: a server stays back, a rally hitter recovers toward the middle. */
-export function opponentAt(s: DrillScenario): Vec2 {
-  const o = s.incoming.origin;
-  if (isServe(s)) return { x: o.x, y: Math.max(11.6, o.y - 0.3) };
-  return { x: o.x * 0.55, y: Math.max(11.4, o.y) };
 }
 
 export function placementInput(s: DrillScenario, you: PlayerProfile, opp: PlayerProfile, mode: HeatmapMode): ScenarioInput {
