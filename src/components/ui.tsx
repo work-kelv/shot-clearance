@@ -1,0 +1,174 @@
+/** Small shared UI primitives. */
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+
+export function Section({ title, children, aside }: { title: string; children: ReactNode; aside?: ReactNode }) {
+  return (
+    <section>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400">{title}</h2>
+        {aside}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export function Segmented<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  size = 'sm',
+}: {
+  label?: string;
+  value: T;
+  options: { id: T; label: ReactNode; title?: string }[];
+  onChange: (v: T) => void;
+  size?: 'sm' | 'md';
+}) {
+  return (
+    <div>
+      {label && <div className="mb-1 text-[11px] text-slate-400">{label}</div>}
+      <div role="radiogroup" aria-label={label} className="flex gap-1 rounded-lg bg-black/30 p-1">
+        {options.map((o) => (
+          <button
+            key={o.id}
+            type="button"
+            role="radio"
+            aria-checked={o.id === value}
+            title={o.title}
+            onClick={() => onChange(o.id)}
+            className={`flex-1 whitespace-nowrap rounded-md px-1 font-medium transition-colors ${
+              size === 'md' ? 'py-1.5 text-sm' : 'py-1 text-xs'
+            } ${o.id === value ? 'bg-white/15 text-white' : 'text-slate-400 hover:bg-white/10'}`}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Button that opens a small panel below it; closes on outside click or Escape. */
+export function Popover({
+  button,
+  children,
+  align = 'left',
+  label,
+  className = '',
+}: {
+  button: ReactNode;
+  children: ReactNode;
+  align?: 'left' | 'right';
+  label: string;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const WIDTH = 300;
+
+  // Rendered in a portal with fixed positioning so scrolling panels can't clip it; kept inside the viewport.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const a = anchorRef.current?.getBoundingClientRect();
+      if (!a) return;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const w = Math.min(WIDTH, vw - 16);
+      let left = align === 'right' ? a.right - w : a.left;
+      left = Math.max(8, Math.min(left, vw - w - 8));
+      const h = panelRef.current?.offsetHeight ?? 0;
+      let top = a.bottom + 6;
+      if (h && top + h > vh - 8) top = Math.max(8, a.top - h - 6);
+      setPos({ left, top });
+    };
+    place();
+    const raf = requestAnimationFrame(place);
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [open, align]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (!anchorRef.current?.contains(t) && !panelRef.current?.contains(t)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  return (
+    <div ref={anchorRef} className={className}>
+      <button type="button" aria-expanded={open} aria-label={label} onClick={() => setOpen((o) => !o)} className="w-full">
+        {button}
+      </button>
+      {open &&
+        createPortal(
+          <div
+            ref={panelRef}
+            role="dialog"
+            aria-label={label}
+            style={{ position: 'fixed', left: pos?.left ?? -9999, top: pos?.top ?? -9999, width: `min(${WIDTH}px, calc(100vw - 16px))` }}
+            className="z-50 max-h-[calc(100vh-16px)] overflow-y-auto rounded-xl border border-white/15 bg-[var(--panel-bg,#0f1c18)] p-3 shadow-2xl"
+          >
+            {children}
+          </div>,
+          document.body,
+        )}
+    </div>
+  );
+}
+
+/** Label with an ⓘ that explains the technical term on hover / focus. */
+export function Term({ children, tip }: { children: ReactNode; tip: string }) {
+  return (
+    <span className="inline-flex items-center gap-1">
+      {children}
+      <span
+        tabIndex={0}
+        title={tip}
+        aria-label={tip}
+        className="inline-grid size-3.5 cursor-help place-items-center rounded-full border border-slate-500 text-[9px] leading-none text-slate-400"
+      >
+        i
+      </span>
+    </span>
+  );
+}
+
+export function Toggle({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: ReactNode }) {
+  return (
+    <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-slate-300">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      {children}
+    </label>
+  );
+}
+
+export function StatTile({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
+  return (
+    <div className="rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-2">
+      <div className="text-[10px] uppercase tracking-wider text-slate-400">{label}</div>
+      <div className="mt-0.5 font-mono text-lg font-semibold text-white">{value}</div>
+      {sub && <div className="text-[10px] text-slate-500">{sub}</div>}
+    </div>
+  );
+}
+
+export const pct0 = (p: number) => `${Math.round(p * 100)}%`;
