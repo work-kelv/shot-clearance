@@ -15,24 +15,69 @@ interface Props {
   onDisplay: (p: Partial<DisplaySettings>) => void;
 }
 
+const TABS = [
+  ['sandbox', 'Sandbox', 'Sandbox'],
+  ['positioning', 'Positioning', 'Position'],
+  ['placement', 'Placement', 'Place'],
+  ['selection', 'Shot Selection', 'Shots'],
+  ['play', 'Tactical Rally', 'Rally'],
+  ['log', 'Session Log', 'Log'],
+] as const satisfies readonly (readonly [AppView, string, string])[];
+
+/** Tab icons for the phone tab bar (24-unit boxes, stroked). */
+const ICON: Record<AppView, string> = {
+  sandbox: 'M4 3h16v18H4zM4 12h16M8 7.5h8M9 16.5h6',
+  positioning: 'M12 21s-6-5.6-6-10.5a6 6 0 0 1 12 0C18 15.4 12 21 12 21zM12 8.2v4.6M9.7 10.5h4.6',
+  placement: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zM12 11.2v1.6',
+  selection: 'M3.5 6.5l7-2.5 2.8 13-7 2.5zM13.6 4.2l6.9 2.3-3.9 12.6',
+  play: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM5.6 5.6c3.2 3 3.2 9.8 0 12.8M18.4 5.6c-3.2 3-3.2 9.8 0 12.8',
+  log: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
+};
+
+/** Phone navigation: a fixed tab bar along the bottom, in thumb reach. */
+export function MobileNav({ view, onView }: { view: AppView; onView: (v: AppView) => void }) {
+  return (
+    <nav
+      aria-label="Mode"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[var(--panel-bg,#0f1c18)]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
+    >
+      <div role="tablist" className="mx-auto grid max-w-xl grid-cols-6">
+        {TABS.map(([id, , short]) => {
+          const on = view === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              onClick={() => {
+                onView(id);
+                window.scrollTo({ top: 0 });
+              }}
+              className={`flex h-14 flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium ${on ? 'text-lime-300' : 'text-slate-400'}`}
+            >
+              <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d={ICON[id]} />
+              </svg>
+              {short}
+              <span className={`mt-0.5 h-0.5 w-5 rounded-full ${on ? 'bg-lime-300' : 'bg-transparent'}`} />
+            </button>
+          );
+        })}
+      </div>
+    </nav>
+  );
+}
+
 export function Header({ theme, onTheme, view, onView, detail, onDetail, display, onDisplay }: Props) {
   return (
-    <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-white/10 px-4 py-2.5 sm:px-5">
+    <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-white/10 px-3 py-2 pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-5 sm:py-2.5">
       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-4 gap-y-2">
-        <h1 className="text-xl font-bold tracking-tight text-white">
+        <h1 className="text-lg font-bold tracking-tight text-white sm:text-xl">
           Shot<span className="text-lime-300">Clearance</span>
         </h1>
-        <nav role="tablist" aria-label="Mode" className="flex max-w-full gap-1 overflow-x-auto rounded-lg bg-black/30 p-1">
-          {(
-            [
-              ['sandbox', 'Sandbox'],
-              ['positioning', 'Positioning'],
-              ['placement', 'Placement'],
-              ['selection', 'Shot Selection'],
-              ['play', 'Tactical Rally'],
-              ['log', 'Session Log'],
-            ] as const
-          ).map(([id, label]) => (
+        <nav role="tablist" aria-label="Mode" className="hidden max-w-full gap-1 overflow-x-auto rounded-lg bg-black/30 p-1 lg:flex">
+          {TABS.map(([id, label]) => (
             <button
               key={id}
               type="button"
@@ -51,8 +96,8 @@ export function Header({ theme, onTheme, view, onView, detail, onDetail, display
           <div role="radiogroup" aria-label="Detail level" className="flex gap-1 rounded-lg bg-black/30 p-1 text-xs">
             {(
               [
-                ['coach', 'Coach view'],
-                ['analyst', 'Analyst view'],
+                ['coach', 'Coach'],
+                ['analyst', 'Analyst'],
               ] as const
             ).map(([id, label]) => (
               <button
@@ -61,9 +106,10 @@ export function Header({ theme, onTheme, view, onView, detail, onDetail, display
                 role="radio"
                 aria-checked={detail === id}
                 onClick={() => onDetail(id)}
-                className={`rounded-md px-2.5 py-1 font-medium ${detail === id ? 'bg-white/15 text-white' : 'text-slate-400 hover:bg-white/10'}`}
+                className={`rounded-md px-3 py-2 font-medium lg:px-2.5 lg:py-1 ${detail === id ? 'bg-white/15 text-white' : 'text-slate-400 hover:bg-white/10'}`}
               >
                 {label}
+                <span className="hidden sm:inline"> view</span>
               </button>
             ))}
           </div>
@@ -91,7 +137,7 @@ function ThemeMenu({ theme, onTheme }: { theme: SlamTheme; onTheme: (t: SlamThem
     <Popover
       label="Site colours"
       button={
-        <span className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-2.5 py-1 text-sm text-slate-200 hover:bg-white/10">
+        <span className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-white/15 px-2.5 py-1 text-sm text-slate-200 hover:bg-white/10 lg:min-h-0">
           <Swatches colours={SLAM_THEMES[theme].swatches} />
           <span className="hidden sm:inline">{SLAM_THEMES[theme].label}</span>
         </span>

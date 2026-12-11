@@ -261,7 +261,7 @@ export function SandboxView({
             </div>
           </details>
 
-          <button type="button" onClick={reset} className="self-start rounded-md border border-white/15 px-2.5 py-1 text-xs text-slate-300 hover:bg-white/10">
+          <button type="button" onClick={reset} className="self-start rounded-md border border-white/15 px-3 py-2 text-xs text-slate-300 hover:bg-white/10 lg:px-2.5 lg:py-1">
             Reset situation
           </button>
         </div>
@@ -283,9 +283,10 @@ export function SandboxView({
             onSelectCell={setSelectedId}
           />
         </div>
-        <p className="text-center text-[11px] text-slate-500">
+        <p className="hidden text-center text-[11px] text-slate-500 lg:block">
           Drag players · Click a target to pin it (Esc clears) · Shift+click moves the nearest opponent · Click your half to move yourself
         </p>
+        <p className="text-center text-[11px] text-slate-500 lg:hidden">Drag a player to move them · Tap their half to pin a target · Tap your half to move yourself</p>
       </section>
 
       {/* Right: recommendation / analysis */}

@@ -70,7 +70,7 @@ export function LogView() {
                     type="button"
                     aria-pressed={on}
                     onClick={() => setTags((ts) => (on ? ts.filter((x) => x !== t) : [...ts, t]))}
-                    className={`rounded-full border px-2 py-0.5 text-[11px] ${on ? 'border-lime-300/70 bg-lime-300/15 text-white' : 'border-white/15 text-slate-300 hover:bg-white/5'}`}
+                    className={`rounded-full border px-3 py-1.5 text-xs lg:px-2 lg:py-0.5 lg:text-[11px] ${on ? 'border-lime-300/70 bg-lime-300/15 text-white' : 'border-white/15 text-slate-300 hover:bg-white/5'}`}
                   >
                     {TAGS[t].label}
                   </button>
@@ -92,14 +92,14 @@ export function LogView() {
               <button
                 type="button"
                 onClick={() => download(`shotclearance-log-${stamp}.md`, toMarkdown(entries), 'text/markdown')}
-                className="flex-1 rounded-lg border border-white/20 px-3 py-1.5 text-xs text-slate-200 hover:bg-white/10"
+                className="flex-1 rounded-lg border border-white/20 px-3 py-2.5 text-xs text-slate-200 hover:bg-white/10 lg:py-1.5"
               >
                 Markdown
               </button>
               <button
                 type="button"
                 onClick={() => download(`shotclearance-log-${stamp}.json`, JSON.stringify(entries, null, 2), 'application/json')}
-                className="flex-1 rounded-lg border border-white/20 px-3 py-1.5 text-xs text-slate-200 hover:bg-white/10"
+                className="flex-1 rounded-lg border border-white/20 px-3 py-2.5 text-xs text-slate-200 hover:bg-white/10 lg:py-1.5"
               >
                 JSON
               </button>

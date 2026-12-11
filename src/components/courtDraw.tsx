@@ -1,10 +1,51 @@
 /** Court drawing primitives shared by the sandbox court and the Play court. */
-import { useMemo, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode, type RefObject } from 'react';
 import { COURT, GRID_FOR, RUNOFF, halfWidthFor, type CourtFormat, type PlayerRole, type Vec2 } from '../engine/courtGeometry';
 import type { HeatmapResult } from '../engine/heatmapCalculator';
 import { colourPosition, paletteRgb, type DisplaySettings } from './heatmapColors';
 
 export const S = 32; // SVG px per metre
+
+/** SVG font size that grows with the court's --ts text scale (set on the <svg>), so labels stay readable when the court is drawn small. */
+export const fs = (n: number) => `calc(${n}px * var(--ts, 1))`;
+
+/**
+ * Touch: a finger that lands on a player (or anywhere, with `always`) drags it; any other swipe over the court scrolls
+ * the page. Pair with `touch-manipulation` on the <svg> instead of `touch-none`.
+ */
+export function useTouchDragGuard(ref: RefObject<SVGSVGElement | null>, always = false) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const onStart = (e: TouchEvent) => {
+      if (always || (e.target instanceof Element && e.target.closest('[data-player]'))) e.preventDefault();
+    };
+    el.addEventListener('touchstart', onStart, { passive: false });
+    return () => el.removeEventListener('touchstart', onStart);
+  }, [ref, always]);
+}
+
+/** Text scale for a court drawn at its current on-screen size: 1 on a desktop-sized court, larger on a phone. */
+export function useTextScale(ref: RefObject<SVGSVGElement | null>, W: number, H: number): number {
+  const [ts, setTs] = useState(1);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1) return;
+      const scale = Math.min(r.width / W, r.height / H);
+      // Aim for ~11 px labels on phones; desktop courts keep the drawn sizes unless squeezed.
+      const target = window.innerWidth < 1024 ? 1.12 : 0.8;
+      setTs(Math.round(Math.min(1.8, Math.max(1, target / scale)) * 20) / 20);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref, W, H]);
+  return ts;
+}
 
 export interface View {
   minX: number;
@@ -24,7 +65,7 @@ export interface View {
 export function makeView(zoomed: boolean): View {
   const margin = 0.35;
   const halfX = zoomed ? COURT.halfDoublesWidth + 1.1 : RUNOFF.halfWidth + margin;
-  const halfY = zoomed ? COURT.halfLength + 2.6 : RUNOFF.halfLength + margin;
+  const halfY = zoomed ? COURT.halfLength + 3.4 : RUNOFF.halfLength + margin;
   const v = { minX: -halfX, maxX: halfX, minY: -halfY, maxY: halfY };
   return {
     ...v,
@@ -132,7 +173,7 @@ export function CourtSurface({ v }: { v: View }) {
         strokeWidth={2}
       />
       {!v.zoomed && (
-        <g fontSize={10} style={{ fill: 'var(--court-label, #6b8a80)' }} fontFamily="ui-monospace, monospace" pointerEvents="none">
+        <g style={{ fill: 'var(--court-label, #6b8a80)', fontSize: fs(10) }} fontFamily="ui-monospace, monospace" pointerEvents="none">
           <text x={v.sx(0)} y={v.sy(-COURT.halfLength - RUNOFF.behindBaseline / 2) + 4} textAnchor="middle">
             ↕ {RUNOFF.behindBaseline.toFixed(2)} m run-off
           </text>
@@ -200,7 +241,7 @@ export function CourtLinesAndNet({ v, format, netLabels = true }: { v: View; for
             <circle key={`stick${k}`} cx={sx(k * COURT.singlesStickX)} cy={sy(0)} r={3.2} fill="#facc15" stroke="#0b1d17" strokeWidth={1} />
           ))}
         {netLabels && (
-          <g fontSize={10} fill="#cbd5e1" fontFamily="ui-monospace, monospace">
+          <g style={{ fontSize: fs(10) }} fill="#cbd5e1" fontFamily="ui-monospace, monospace">
             <text x={sx(0) + 4} y={sy(0) + 13}>0.914 m</text>
             <text x={sx(-COURT.netPostX)} y={sy(0) + 15}>
               {format === 'singles' ? '1.07 m at sticks' : '1.07 m at posts'}
@@ -245,10 +286,10 @@ export function PlayerMarker({
         ] as const).map(([t, dir]) => (
           <text
             key={t}
-            x={v.sx(p.x + dir * 0.82)}
+            x={v.sx(p.x + dir * 0.9)}
             y={cy + 3}
             textAnchor={dir > 0 ? 'start' : 'end'}
-            fontSize={8.5}
+            style={{ fontSize: fs(8.5) }}
             fontWeight={700}
             fill={t === 'FH' ? '#fef08a' : '#bae6fd'}
             paintOrder="stroke"
@@ -260,10 +301,13 @@ export function PlayerMarker({
           </text>
         ))}
       {draggable && <circle cx={cx} cy={cy} r={0.75 * S} fill="transparent" />}
-      <circle cx={cx} cy={cy} r={0.48 * S} fill={fill} stroke="#0f2a22" strokeWidth={2.5} strokeDasharray={ghost ? '3 2' : undefined} />
-      <text x={cx} y={cy + 3.5} textAnchor="middle" fontSize={label.length > 3 ? 8.5 : 10} fontWeight={700} fill={text} pointerEvents="none">
-        {label}
-      </text>
+      {/* The disc grows with the text scale so its label stays legible on small screens. */}
+      <g style={{ transformBox: 'fill-box', transformOrigin: 'center', transform: 'scale(var(--ts, 1))' }}>
+        <circle cx={cx} cy={cy} r={0.48 * S} fill={fill} stroke="#0f2a22" strokeWidth={2.5} strokeDasharray={ghost ? '3 2' : undefined} />
+        <text x={cx} y={cy + 3.5} textAnchor="middle" fontSize={label.length > 3 ? 8.5 : 10} fontWeight={700} fill={text} pointerEvents="none">
+          {label}
+        </text>
+      </g>
     </g>
   );
 }
@@ -274,7 +318,7 @@ export function AngleLabel({ x, y, text, color, size = 10.5 }: { x: number; y: n
       x={x}
       y={y + 3.5}
       textAnchor="middle"
-      fontSize={size}
+      style={{ fontSize: fs(size) }}
       fontWeight={600}
       fontFamily="ui-monospace, monospace"
       fill={color}

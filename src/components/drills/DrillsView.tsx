@@ -4,7 +4,7 @@
  * request, the analyst numbers. Attempts feed a per-category accuracy tracker that steers Next Drill
  * toward your weak areas.
  */
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { ProfiledRole, Profiles } from '../../appTypes';
 import type { Vec2 } from '../../engine/courtGeometry';
 import { HEATMAP_MODES, type HeatmapMode } from '../../engine/heatmapCalculator';
@@ -33,19 +33,133 @@ import {
 import { difficultyAnchor, gradeSelection, intentArc, situation, type SelectionResult } from '../../engine/drills/selection';
 import { categoryStats, pickNext, TRAINER_LABEL, weakestCategory, type TrainerId } from '../../engine/drills/tracker';
 import { resolveShotModel, type PlayerProfile } from '../../engine/shotModels';
-import { spotPhrase, targetPhrase } from '../describe';
+import { spotPhrase } from '../describe';
 import type { DisplaySettings } from '../heatmapColors';
 import { MatchupStrip } from '../MatchupStrip';
 import { StatusBadge } from '../StatusBadge';
 import { Section, Segmented, pct0 } from '../ui';
 import { DrillCourt, type PlacementReveal } from './DrillCourt';
+import { GRADE_FILL } from '../courtAids';
+import { zoneLabel, zonesFor, type ZoneGridId } from '../../engine/drills/zones';
+import { CompactPickers, GamePlan, PersonaSection, ZoneGridSection, useZoneGrid } from './TrainerSettings';
 import { drillLog, useDrillLog } from './drillStore';
+import { PlayView, type GameControl } from '../rally/PlayView';
+import { ARCHETYPES, type Archetype } from '../../engine/rally/archetypes';
 
 interface Props {
   trainer: TrainerId;
   profiles: Profiles;
   onProfile: (role: ProfiledRole, patch: Partial<PlayerProfile>) => void;
   display: DisplaySettings;
+  archetype: Archetype;
+  onArchetype: (a: Archetype) => void;
+}
+
+const LIVE_INTRO: Record<TrainerId, string> = {
+  positioning:
+    'Position & placement game: watch their ball (bounce, rise, top, drop), move to meet it, aim at a zone, then recover. Play until someone wins the point, then replay it to see each mistake.',
+  placement:
+    'Position & placement game: watch their ball (bounce, rise, top, drop), move to meet it, aim at a zone, then recover. Play until someone wins the point, then replay it to see each mistake.',
+  selection: 'A live rally: the engine moves you and aims for you. For every ball, choose the kind of shot.',
+};
+
+/** Each trainer runs as a live rally (one decision trained) or as hand-made scenario drills. */
+export function DrillsView(props: Props) {
+  const { trainer } = props;
+  const [live, setLive] = useState(true);
+  const [grid, setGrid] = useZoneGrid();
+  const [control, setControl] = useState<GameControl>('both');
+  const isGame = trainer === 'positioning' || trainer === 'placement';
+  const log = useDrillLog();
+  const stats = useMemo(() => categoryStats(log, trainer), [log, trainer]);
+  const modeSwitch = (
+    <Segmented
+      size="md"
+      value={live ? 'live' : 'scenario'}
+      options={[
+        { id: 'live', label: 'Live rally' },
+        { id: 'scenario', label: 'Scenario drills' },
+      ]}
+      onChange={(v) => setLive(v === 'live')}
+    />
+  );
+  const pickers = (
+    <CompactPickers
+      archetype={props.archetype}
+      onArchetype={props.onArchetype}
+      grid={isGame && (live ? control !== 'position' : trainer === 'placement') ? grid : undefined}
+      onGrid={isGame && (live ? control !== 'position' : trainer === 'placement') ? setGrid : undefined}
+    />
+  );
+  if (!live) return <ScenarioDrills {...props} modeSwitch={modeSwitch} grid={grid} onGrid={setGrid} pickers={trainer === 'placement' ? pickers : null} />;
+  return (
+    <PlayView
+      profiles={props.profiles}
+      onProfile={props.onProfile}
+      display={props.display}
+      archetype={props.archetype}
+      onArchetype={props.onArchetype}
+      trainer={trainer}
+      zoneGrid={grid}
+      control={isGame ? control : undefined}
+      mobileTop={
+        <div className="flex flex-col gap-2">
+          {modeSwitch}
+          {pickers}
+        </div>
+      }
+      setupTop={
+        <>
+          <Section title={`${TRAINER_LABEL[trainer]} trainer`}>
+            <div className="hidden lg:block">{modeSwitch}</div>
+            <p className="mt-2 text-xs leading-snug text-slate-300">{LIVE_INTRO[trainer]}</p>
+            {isGame && (
+              <div className="mt-2.5">
+                <Segmented
+                  label="You control"
+                  value={control}
+                  options={[
+                    { id: 'both', label: 'Both' },
+                    { id: 'position', label: 'Position' },
+                    { id: 'target', label: 'Target' },
+                  ]}
+                  onChange={setControl}
+                />
+                <p className="mt-1.5 text-[11px] leading-snug text-slate-500">
+                  {control === 'both'
+                    ? 'You move, aim and recover. Positioning grades count toward Positioning, zone grades toward Placement.'
+                    : control === 'position'
+                      ? 'The engine hits for you; you only choose where to meet each ball and where to recover.'
+                      : 'The engine moves you; you only choose the zone.'}
+                </p>
+              </div>
+            )}
+          </Section>
+          <PersonaSection archetype={props.archetype} onArchetype={props.onArchetype} note="Their style changes the balls they hit, where they stand and which of your shots hurt them. Applies from the next point." />
+          {isGame && control !== 'position' && <ZoneGridSection grid={grid} onGrid={setGrid} />}
+          <Section
+            title="Your accuracy"
+            aside={
+              log.some((a) => a.trainer === trainer) ? (
+                <button
+                  type="button"
+                  className="-my-2 px-2 py-2 text-[11px] text-slate-500 hover:text-slate-300 lg:my-0 lg:p-0"
+                  onClick={() => {
+                    if (window.confirm(`Clear your ${TRAINER_LABEL[trainer]} accuracy history?`)) drillLog.clear(trainer);
+                  }}
+                >
+                  Reset
+                </button>
+              ) : undefined
+            }
+          >
+            <Tracker stats={stats} />
+            <p className="mt-2 text-[11px] leading-snug text-slate-500">Live and scenario attempts both count. Go = 1 point, Risky = ½, over your last 12 tries per area.</p>
+          </Section>
+        </>
+      }
+    />
+  );
 }
 
 const STATUS = { go: 'cleared', risky: 'caution', avoid: 'denied' } as const;
@@ -53,7 +167,7 @@ const LENS_LABEL: Record<HeatmapMode, string> = Object.fromEntries(HEATMAP_MODES
 
 const INTRO: Record<TrainerId, string> = {
   positioning: 'Where do you stand as they hit? The red arrows are their two most dangerous replies. Cover both.',
-  placement: 'You see the ball and your stroke. Pick the target before the heatmap is revealed.',
+  placement: 'You see the ball and your stroke. Pick a zone to aim at before the ratings are revealed.',
   selection: 'Read the ball (height, balance, pace) and pick the stroke before seeing the odds.',
 };
 
@@ -69,7 +183,21 @@ function poolFor(trainer: TrainerId, mode: PositioningMode): DrillScenario[] {
 
 const rootId = (id: string) => id.split('~')[0]!;
 
-export function DrillsView({ trainer, profiles, onProfile, display }: Props) {
+/** Below Tailwind's lg breakpoint the page is one column (phones, small tablets). */
+const isNarrow = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 1023px)').matches;
+
+function ScenarioDrills({
+  trainer,
+  profiles,
+  onProfile,
+  display,
+  archetype,
+  onArchetype,
+  modeSwitch,
+  grid,
+  onGrid,
+  pickers,
+}: Props & { modeSwitch: ReactNode; grid: ZoneGridId; onGrid: (g: ZoneGridId) => void; pickers: ReactNode }) {
   const log = useDrillLog();
   const [mode, setMode] = useState<PositioningMode>('return');
   const pool = useMemo(() => poolFor(trainer, mode), [trainer, mode]);
@@ -79,11 +207,11 @@ export function DrillsView({ trainer, profiles, onProfile, display }: Props) {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [analyst, setAnalyst] = useState(false);
 
-  // A new drill or a changed matchup starts the drill again.
+  // A new drill, a changed matchup, persona or zone size starts the drill again.
   useEffect(() => {
     setPick(null);
     setOutcome(null);
-  }, [s, profiles.opponent]);
+  }, [s, profiles.opponent, archetype, grid]);
 
   const stats = useMemo(() => categoryStats(log, trainer), [log, trainer]);
   const weakest = weakestCategory(
@@ -91,15 +219,22 @@ export function DrillsView({ trainer, profiles, onProfile, display }: Props) {
     CATEGORY_ORDER.filter((c) => pool.some((p) => p.category === c)),
   );
 
+  const resultRef = useRef<HTMLDivElement>(null);
   const go = (next: DrillScenario) => {
     setBase(next);
     setPick(null);
     setOutcome(null);
+    if (isNarrow()) window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+  // On a phone the selection result sits below the cards: bring it into view once you commit.
+  useEffect(() => {
+    if (outcome?.kind === 'selection' && isNarrow()) resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [outcome]);
   const nextDrill = () => go(pickNext(pool, log, trainer, base.id));
   const retry = () => {
     setPick(null);
     setOutcome(null);
+    if (isNarrow()) window.scrollTo({ top: 0, behavior: 'smooth' });
   };
   const changeMode = (m: PositioningMode) => {
     setMode(m);
@@ -116,13 +251,9 @@ export function DrillsView({ trainer, profiles, onProfile, display }: Props) {
       setOutcome({ kind: 'positioning', r, pick });
       record(r.grade);
     } else if (trainer === 'placement') {
-      const maps = lensMaps(s, profiles.hitter, profiles.opponent);
-      const r = gradePlacement(maps, pick);
-      const reveal: PlacementReveal = {
-        heatmap: maps[r.lens],
-        bests: HEATMAP_MODES.map((m) => ({ mode: m.id, cell: maps[m.id].best })),
-        recovery: maps['expected-value'].best.metrics.recoverySpot,
-      };
+      const maps = lensMaps(s, profiles.hitter, profiles.opponent, ARCHETYPES[archetype].traits);
+      const r = gradePlacement(maps, pick, grid);
+      const reveal: PlacementReveal = { zones: r.zones, recovery: maps['expected-value'].best.metrics.recoverySpot };
       setOutcome({ kind: 'placement', r, reveal, pick });
       record(r.grade);
     }
@@ -134,13 +265,70 @@ export function DrillsView({ trainer, profiles, onProfile, display }: Props) {
   };
 
   const stroke = resolveShotModel(drillStroke(s), profiles.hitter);
+  const tapsCourt = trainer !== 'selection';
+  const hint =
+    trainer === 'positioning'
+      ? pick
+        ? `You: ${spotPhrase(pick)}. Drag or tap to adjust, then lock it in.`
+        : 'Tap or drag on your half: where do you stand as they strike?'
+      : pick
+        ? 'Zone picked. Tap another to change it, then lock it in.'
+        : `Tap one of the ${zonesFor(grid).length} zones on their half.`;
+
+  const brief = (
+    <>
+      <p className="text-sm text-slate-200">{s.prompt}</p>
+      <div className="flex flex-wrap gap-1.5">
+        <Chip tone="amber">{incomingBadge(s)}</Chip>
+        <Chip>{PRESSURE_LABEL[s.incoming.timePressure]}</Chip>
+        {oppZone(s) !== 'baseline' && <Chip tone="rose">{OPP_ZONE_LABEL[oppZone(s)]}</Chip>}
+        {trainer === 'placement' && <Chip tone="lime">Your stroke: {stroke.label} (auto)</Chip>}
+      </div>
+      {trainer === 'selection' && (
+        <div className="grid grid-cols-3 gap-1.5">
+          <Fact label="Height" value={BOUNCE_LABEL[s.incoming.bounceHeight]} />
+          <Fact label="Balance" value={BALANCE_LABEL[s.balance]} />
+          <Fact label="Pace" value={`${s.incoming.paceKmh} km/h`} />
+        </div>
+      )}
+    </>
+  );
+  const intentCards = (
+    <div className="grid grid-cols-2 gap-2 lg:grid-cols-1 xl:grid-cols-2">
+      {cardsOf(s).map((k) => (
+        <button
+          key={k}
+          type="button"
+          onClick={() => commitIntent(k)}
+          className="rounded-lg border border-white/15 bg-black/20 p-2.5 text-left hover:border-lime-300/60 hover:bg-lime-300/[0.06] active:border-lime-300/60 active:bg-lime-300/[0.1]"
+        >
+          <div className="text-sm font-semibold text-white">{INTENT_LABEL[k]}</div>
+          <div className="text-[11px] leading-snug text-slate-400">{INTENT_BLURB[k]}</div>
+        </button>
+      ))}
+    </div>
+  );
+  // Screen height the court leaves for the rest (phones): header, tab bar and the action bar; selection shows a shorter court.
+  const courtChrome = { '--court-chrome': trainer === 'selection' ? '52svh' : '210px' } as CSSProperties;
 
   return (
-    <main className="grid min-h-0 flex-1 grid-cols-1 gap-4 p-3 sm:p-4 lg:grid-cols-[280px_minmax(0,1fr)_370px]">
-      {/* Left: setup and progress */}
-      <aside className="order-3 min-w-0 min-h-0 overflow-y-auto rounded-xl border border-white/10 bg-white/[0.03] p-4 lg:order-none">
+    <main
+      className={`grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 sm:gap-4 sm:p-4 lg:grid-cols-[280px_minmax(0,1fr)_370px] ${tapsCourt || outcome ? 'max-lg:pb-24' : ''}`}
+    >
+      {/* Phones: the mode switch and the drill brief above the court. */}
+      <div className="order-1 flex flex-col gap-3 lg:hidden">
+        {modeSwitch}
+        {pickers}
+        <Card step={`${TRAINER_LABEL[trainer]} · ${CATEGORY_LABEL[s.category]}`} title={s.title} compact>
+          {brief}
+        </Card>
+      </div>
+
+      {/* Left: setup and progress (last on phones) */}
+      <aside className="order-4 min-w-0 min-h-0 overflow-y-auto rounded-xl border border-white/10 bg-white/[0.03] p-4 lg:order-none">
         <div className="flex flex-col gap-5">
           <Section title={`${TRAINER_LABEL[trainer]} trainer`}>
+            <div className="mb-2 hidden lg:block">{modeSwitch}</div>
             <p className="text-xs leading-snug text-slate-300">{INTRO[trainer]}</p>
             {trainer === 'positioning' && (
               <div className="mt-2">
@@ -155,6 +343,16 @@ export function DrillsView({ trainer, profiles, onProfile, display }: Props) {
               </div>
             )}
           </Section>
+          {trainer === 'placement' && (
+            <>
+              <PersonaSection
+                archetype={archetype}
+                onArchetype={onArchetype}
+                note="In scenario drills the persona changes their weak spots, and so the zone ratings. Where they stand comes from the scenario."
+              />
+              <ZoneGridSection grid={grid} onGrid={onGrid} />
+            </>
+          )}
           <Section title="Matchup">
             <MatchupStrip roles={['hitter', 'opponent']} profiles={profiles} onProfile={onProfile} />
             <p className="mt-1.5 text-[11px] text-slate-500">Drills are drawn for your hand; a left-hander sees them mirrored.</p>
@@ -170,7 +368,7 @@ export function DrillsView({ trainer, profiles, onProfile, display }: Props) {
                 const next = scenarioById(e.target.value);
                 if (next) go(next);
               }}
-              className="w-full rounded-lg border border-white/15 bg-[var(--panel-bg,#0f1a17)] px-2 py-1.5 text-sm text-slate-100"
+              className="w-full rounded-lg border border-white/15 bg-[var(--panel-bg,#0f1a17)] px-2 py-2.5 text-base text-slate-100 lg:py-1.5 lg:text-sm"
             >
               {CATEGORY_ORDER.filter((c) => pool.some((p) => p.category === c)).map((c) => (
                 <optgroup key={c} label={CATEGORY_LABEL[c]}>
@@ -184,7 +382,7 @@ export function DrillsView({ trainer, profiles, onProfile, display }: Props) {
                 </optgroup>
               ))}
             </select>
-            <button type="button" onClick={() => go(randomScenario(pool))} className="mt-2 w-full rounded-lg border border-white/20 px-3 py-1.5 text-xs text-slate-200 hover:bg-white/10">
+            <button type="button" onClick={() => go(randomScenario(pool))} className="mt-2 w-full rounded-lg border border-white/20 px-3 py-2.5 text-sm text-slate-200 hover:bg-white/10 lg:py-1.5 lg:text-xs">
               🎲 Randomize Scenario
             </button>
             {base.random && <p className="mt-1.5 text-[11px] text-slate-500">Random variation of "{base.title}": positions and pace nudged.</p>}
@@ -195,7 +393,7 @@ export function DrillsView({ trainer, profiles, onProfile, display }: Props) {
               log.some((a) => a.trainer === trainer) ? (
                 <button
                   type="button"
-                  className="text-[11px] text-slate-500 hover:text-slate-300"
+                  className="-my-2 px-2 py-2 text-[11px] text-slate-500 hover:text-slate-300 lg:my-0 lg:p-0"
                   onClick={() => {
                     if (window.confirm(`Clear your ${TRAINER_LABEL[trainer]} accuracy history?`)) drillLog.clear(trainer);
                   }}
@@ -216,7 +414,7 @@ export function DrillsView({ trainer, profiles, onProfile, display }: Props) {
       </aside>
 
       {/* Centre: court */}
-      <section className="order-1 flex min-w-0 items-center justify-center lg:order-none lg:min-h-0" aria-label="Court">
+      <section className="order-2 flex min-w-0 items-center justify-center lg:order-none lg:min-h-0" aria-label="Court" style={courtChrome}>
         <DrillCourt
           trainer={trainer}
           scenario={s}
@@ -226,74 +424,84 @@ export function DrillsView({ trainer, profiles, onProfile, display }: Props) {
           committed={outcome !== null}
           positioning={outcome?.kind === 'positioning' ? outcome.r.answer : null}
           placement={outcome?.kind === 'placement' ? outcome.reveal : null}
+          grid={grid}
         />
       </section>
 
       {/* Right: the drill */}
-      <aside className="order-2 min-w-0 min-h-0 overflow-y-auto rounded-xl border border-white/10 bg-white/[0.03] p-4 lg:order-none" aria-live="polite">
+      <aside
+        className={`order-3 min-w-0 min-h-0 overflow-y-auto rounded-xl border border-white/10 bg-white/[0.03] p-3 sm:p-4 lg:order-none lg:block ${!outcome && tapsCourt ? 'max-lg:hidden' : ''}`}
+        aria-live="polite"
+      >
         <div className="flex flex-col gap-4">
-          <Card step={`${TRAINER_LABEL[trainer]} · ${CATEGORY_LABEL[s.category]}`} title={s.title}>
-            <p className="text-sm text-slate-200">{s.prompt}</p>
-            <div className="flex flex-wrap gap-1.5">
-              <Chip tone="amber">{incomingBadge(s)}</Chip>
-              <Chip>{PRESSURE_LABEL[s.incoming.timePressure]}</Chip>
-              {oppZone(s) !== 'baseline' && <Chip tone="rose">{OPP_ZONE_LABEL[oppZone(s)]}</Chip>}
-              {trainer === 'placement' && <Chip tone="lime">Your stroke: {stroke.label} (auto)</Chip>}
+          <div className="hidden lg:block">
+            <Card step={`${TRAINER_LABEL[trainer]} · ${CATEGORY_LABEL[s.category]}`} title={s.title}>
+              {brief}
+              {!outcome && tapsCourt && (
+                <>
+                  <p className="text-xs text-slate-400">{hint}</p>
+                  <PrimaryButton onClick={commitSpot} disabled={!pick}>
+                    {trainer === 'positioning' ? 'Lock in position' : 'Lock in target'}
+                  </PrimaryButton>
+                </>
+              )}
+              {!outcome && !tapsCourt && intentCards}
+            </Card>
+          </div>
+          {!outcome && !tapsCourt && (
+            <div className="flex flex-col gap-2 lg:hidden">
+              <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-lime-300/90">Pick your shot</h2>
+              {intentCards}
             </div>
-            {trainer === 'selection' && (
-              <div className="grid grid-cols-3 gap-1.5">
-                <Fact label="Height" value={BOUNCE_LABEL[s.incoming.bounceHeight]} />
-                <Fact label="Balance" value={BALANCE_LABEL[s.balance]} />
-                <Fact label="Pace" value={`${s.incoming.paceKmh} km/h`} />
-              </div>
-            )}
-
-            {!outcome && trainer !== 'selection' && (
-              <>
-                <p className="text-xs text-slate-400">
-                  {trainer === 'positioning'
-                    ? pick
-                      ? `You: ${spotPhrase(pick)}. Drag to adjust, then lock it in.`
-                      : 'Click or drag on your half: where do you stand as they strike?'
-                    : pick
-                      ? 'Target set. Click again to move it, then lock it in.'
-                      : 'Click a target on their half.'}
-                </p>
-                <PrimaryButton onClick={commitSpot} disabled={!pick}>
-                  {trainer === 'positioning' ? 'Lock in position' : 'Lock in target'}
-                </PrimaryButton>
-              </>
-            )}
-            {!outcome && trainer === 'selection' && (
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
-                {cardsOf(s).map((k) => (
-                  <button
-                    key={k}
-                    type="button"
-                    onClick={() => commitIntent(k)}
-                    className="rounded-lg border border-white/15 bg-black/20 p-2.5 text-left hover:border-lime-300/60 hover:bg-lime-300/[0.06]"
-                  >
-                    <div className="text-sm font-semibold text-white">{INTENT_LABEL[k]}</div>
-                    <div className="text-[11px] leading-snug text-slate-400">{INTENT_BLURB[k]}</div>
-                  </button>
-                ))}
-              </div>
-            )}
-          </Card>
+          )}
 
           {outcome && (
+            <div ref={resultRef} className="scroll-mt-3">
             <ResultCard
               outcome={outcome}
               scenario={s}
               coach={s.coach[trainer]}
+              persona={trainer === 'placement' && archetype !== 'all-court' ? archetype : undefined}
               analyst={analyst}
               onAnalyst={() => setAnalyst((a) => !a)}
               onNext={nextDrill}
               onRetry={retry}
             />
+            </div>
           )}
         </div>
       </aside>
+
+      {/* Phones: the commit button (then the grade and Next) stays in thumb reach above the tab bar. */}
+      {(tapsCourt || outcome) && (
+        <div className="fixed inset-x-0 bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))] z-30 border-t border-white/10 bg-[var(--panel-bg,#0f1c18)]/95 px-3 py-2 backdrop-blur lg:hidden">
+          {!outcome ? (
+            <div className="mx-auto flex max-w-xl items-center gap-2">
+              <p className="min-w-0 flex-1 text-[11.5px] leading-snug text-slate-300">{hint}</p>
+              <PrimaryButton onClick={commitSpot} disabled={!pick} grow={false}>
+                Lock in
+              </PrimaryButton>
+            </div>
+          ) : (
+            <div className="mx-auto flex max-w-xl items-center gap-2">
+              <StatusBadge status={STATUS[outcome.r.grade]} />
+              <button
+                type="button"
+                onClick={() => resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                className="min-w-0 flex-1 truncate py-2 text-left text-[11.5px] text-slate-300 underline decoration-dotted underline-offset-2"
+              >
+                {headline(outcome)} · why?
+              </button>
+              <button type="button" onClick={retry} className="rounded-lg border border-white/20 px-3 py-2.5 text-sm text-slate-200">
+                Retry
+              </button>
+              <PrimaryButton onClick={nextDrill} grow={false}>
+                Next →
+              </PrimaryButton>
+            </div>
+          )}
+        </div>
+      )}
     </main>
   );
 }
@@ -307,10 +515,13 @@ function ResultCard({
   onAnalyst,
   onNext,
   onRetry,
+  persona,
 }: {
   outcome: Outcome;
   scenario: DrillScenario;
   coach: string;
+  /** Placement against a persona: their game plan beside the (all-court) coach takeaway. */
+  persona?: Archetype;
   analyst: boolean;
   onAnalyst: () => void;
   onNext: () => void;
@@ -331,14 +542,17 @@ function ResultCard({
       <div className="rounded-lg border border-lime-300/30 bg-lime-300/[0.06] p-2.5">
         <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-lime-300/90">Coach takeaway</div>
         <p className="mt-0.5 text-sm leading-snug text-white">{coach}</p>
+        {persona && <p className="mt-1 text-[11px] text-slate-400">Written for an all-court opponent; the ratings on court are for the {ARCHETYPES[persona].label.toLowerCase()}.</p>}
       </div>
+      {persona && <GamePlan archetype={persona} />}
 
       <button type="button" onClick={onAnalyst} aria-expanded={analyst} className="self-start text-xs text-slate-400 underline decoration-dotted underline-offset-2 hover:text-slate-200">
         {analyst ? 'Hide analyst details' : 'Analyst details'}
       </button>
       {analyst && <AnalystDetails outcome={outcome} scenario={s} />}
 
-      <div className="flex gap-2">
+      {/* Phones use the fixed action bar for these. */}
+      <div className="hidden gap-2 lg:flex">
         <PrimaryButton onClick={onNext}>Next drill →</PrimaryButton>
         <button type="button" onClick={onRetry} className="rounded-lg border border-white/20 px-3 py-1.5 text-sm text-slate-200 hover:bg-white/10">
           Retry
@@ -353,7 +567,7 @@ function headline(o: Outcome): string {
     case 'positioning':
       return `${o.r.offM.toFixed(1)} m from the best spot`;
     case 'placement':
-      return o.r.cell ? `${o.r.rating}/100 (${LENS_LABEL[o.r.lens]} lens)` : 'Out of the court';
+      return o.r.zone ? `${zoneLabel(o.r.zone.zone)} · ${o.r.rating}/100` : 'Out of the court';
     case 'selection':
       return INTENT_LABEL[o.r.pick];
   }
@@ -381,30 +595,29 @@ function PositioningExplain({ r }: { r: PositioningResult }) {
 }
 
 function PlacementExplain({ r }: { r: PlacementResult }) {
+  const z = r.zone;
   return (
     <div className="flex flex-col gap-1.5 text-xs leading-snug text-slate-300">
-      {r.cell ? (
-        <>
-          <p className="text-sm text-white">Your target: {targetPhrase(r.cell)}.</p>
-          <p>{r.cell.explanation}</p>
-        </>
+      {z ? (
+        <p className="text-sm text-white">
+          Your zone: {zoneLabel(z.zone)}. {pct0(z.value.makeProb)} of balls aimed there land in, and you win {pct0(z.value.pointWinProb)} of those points.
+        </p>
       ) : (
         <p className="text-sm text-white">That target is outside the court: an error before they even hit.</p>
       )}
       <p>
-        Best target ({LENS_LABEL[r.lens]}): {targetPhrase(r.best)}, {pct0(r.best.metrics.makeProb)} make.
+        Best zone: <b className="text-white">{zoneLabel(r.best.zone)}</b> ({LENS_LABEL[r.best.lens]} lens), {pct0(r.best.value.makeProb)} in, {pct0(r.best.value.pointWinProb)} points won.
+        {z && z.zone.id !== r.best.zone.id && z.grade !== 'avoid' && (z.rating >= 100 ? ' Yours is joint best (100 in its lens); the ★ just wins a few more points.' : ' Yours is a reasonable choice too.')}
       </p>
       <Legend
         items={[
-          ['#7dd3fc', 'S = Safe best'],
-          ['#f5f5f4', 'B = Balanced best'],
-          ['#fda4af', 'A = Attack best'],
+          [GRADE_FILL.go, `Go (≥ ${PLACEMENT_BANDS.go})`],
+          [GRADE_FILL.risky, `Risky (${PLACEMENT_BANDS.risky}–${PLACEMENT_BANDS.go - 1})`],
+          [GRADE_FILL.avoid, 'Avoid'],
           ['#a78bfa', 'recover here'],
         ]}
       />
-      <p className="text-[11px] text-slate-500">
-        Heatmap shown: {LENS_LABEL[r.lens]} lens. Go ≥ {PLACEMENT_BANDS.go}, Risky {PLACEMENT_BANDS.risky}–{PLACEMENT_BANDS.go - 1}, Avoid below.
-      </p>
+      <p className="text-[11px] text-slate-500">Each number rates aiming at that zone (★ = best). A zone counts the misses too: aim at the middle of it and the ball lands anywhere inside.</p>
     </div>
   );
 }
@@ -519,19 +732,11 @@ function AnalystDetails({ outcome: o, scenario: s }: { outcome: Outcome; scenari
       ['Depth rule', a.depth.move],
     );
   } else if (o.kind === 'placement') {
-    const m = o.r.cell?.metrics;
-    rows.push(['Rating', `${o.r.rating}/100 in the ${LENS_LABEL[o.r.lens]} lens (squared min–max scale)`]);
-    if (m)
-      rows.push(
-        ['Make', pct0(m.makeProb)],
-        ['Outright winner', pct0(m.winnerProb)],
-        ['Forced error', pct0(m.forcedErrorProb)],
-        ['Opponent reach ratio', `${m.reachRatio.toFixed(2)} (> 1 = out of reach)`],
-        ['Pressure / attackability', `${pct0(m.pressure)} / ${pct0(m.attackability)}`],
-        ['Net clearance', `${m.netClearanceM.toFixed(2)} m at ${m.paceKmh.toFixed(0)} km/h`],
-        ['Their wing', `${m.opponentWing} at ${m.opponentContactHeightM.toFixed(2)} m`],
-      );
-    rows.push(['Raw best score', `${o.r.best.score.toFixed(0)}`]);
+    rows.push(['Rating', `${o.r.rating}/100 in the ${LENS_LABEL[o.r.lens]} lens (zone mean, squared min–max over the 9 zones)`]);
+    for (const z of o.r.zones)
+      rows.push([zoneLabel(z.zone), `${z.rating}/100 · ${z.grade} · ${pct0(z.value.makeProb)} in · mean score ${z.value.score.toFixed(0)} (${LENS_LABEL[z.lens]})`]);
+    const m = o.r.zone?.value.aim.metrics;
+    if (m) rows.push(['Zone centre: reach / net', `${m.reachRatio.toFixed(2)} · ${m.netClearanceM.toFixed(2)} m at ${m.paceKmh.toFixed(0)} km/h`]);
   } else {
     const q = situation(s);
     const flags = (Object.keys(q) as (keyof typeof q)[]).filter((k) => q[k]);
@@ -596,9 +801,9 @@ function Legend({ items }: { items: [string, string][] }) {
   );
 }
 
-function Card({ step, title, children }: { step: string; title: string; children: ReactNode }) {
+function Card({ step, title, children, compact = false }: { step: string; title: string; children: ReactNode; compact?: boolean }) {
   return (
-    <section className="flex flex-col gap-2.5 rounded-xl border border-lime-300/25 bg-lime-300/[0.04] p-3.5 text-sm text-slate-200">
+    <section className={`flex flex-col rounded-xl border border-lime-300/25 bg-lime-300/[0.04] text-sm text-slate-200 ${compact ? 'gap-2 p-3' : 'gap-2.5 p-3.5'}`}>
       <div>
         <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-lime-300/80">{step}</div>
         <h2 className="text-base font-semibold text-white">{title}</h2>
@@ -625,13 +830,13 @@ function Fact({ label, value }: { label: string; value: string }) {
   );
 }
 
-function PrimaryButton({ onClick, disabled, children }: { onClick: () => void; disabled?: boolean; children: ReactNode }) {
+function PrimaryButton({ onClick, disabled, children, grow = true }: { onClick: () => void; disabled?: boolean; children: ReactNode; grow?: boolean }) {
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className="flex-1 rounded-lg bg-lime-300 px-3 py-2 text-sm font-semibold text-[var(--on-accent,#0b1411)] hover:bg-lime-200 disabled:cursor-not-allowed disabled:opacity-40"
+      className={`${grow ? 'flex-1' : 'shrink-0'} rounded-lg bg-lime-300 px-4 py-2.5 text-sm font-semibold text-[var(--on-accent,#0b1411)] hover:bg-lime-200 disabled:cursor-not-allowed disabled:opacity-40 lg:py-2`}
     >
       {children}
     </button>

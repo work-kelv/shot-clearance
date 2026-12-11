@@ -15,6 +15,7 @@ import { buildPath, footworkFrom, gradePosition, gradeRecovery, hintPosition, pr
 import type { Who } from './scoring';
 import { HEATMAP_MODES, PHYSICS, type CellResult, type ClearanceStatus, type HeatmapMode, type HeatmapResult, type ScenarioInput } from '../heatmapCalculator';
 import { ARCHETYPES, type Archetype } from './archetypes';
+import { cellsInZone, nearZoneAt, zoneValues, type ZoneGridId } from '../drills/zones';
 import { clamp, lerp } from '../mathUtils';
 import { rotate, worldPoints } from '../perspective';
 import {
@@ -119,6 +120,8 @@ export interface PlayShot {
   fault?: boolean;
   /** Your shots: where the opponent met the ball after it bounced. */
   continuation?: Vec2;
+  /** Zone game: the zone this shot was aimed at, named from your side of the net. */
+  zone?: string;
 }
 
 /** The ball a player is about to hit. */
@@ -154,6 +157,8 @@ export interface RallyState {
   /** Serve, or a neutral rally ball from their baseline. */
   start: StartKind;
   archetype: Archetype;
+  /** Zone game: the opponent aims at zones of this grid (and lands somewhere inside). */
+  oppZoneGrid?: ZoneGridId;
   seed: number;
   rng: number;
   difficulty: Difficulty;
@@ -192,6 +197,7 @@ export function newPoint(opts: {
   you?: Vec2;
   start?: StartKind;
   archetype?: Archetype;
+  oppZoneGrid?: ZoneGridId;
 }): RallyState {
   const side = opts.side ?? sideForPoint(opts.pointIndex ?? 0);
   const start = opts.start ?? 'serve';
@@ -204,6 +210,7 @@ export function newPoint(opts: {
     secondServe: false,
     start,
     archetype: opts.archetype ?? 'all-court',
+    oppZoneGrid: opts.oppZoneGrid,
     seed: opts.seed,
     rng: opts.seed >>> 0 || 1,
     difficulty: opts.difficulty,
@@ -277,6 +284,34 @@ export function yourOptions(state: RallyState, mode: HeatmapMode): ShotOption[] 
 }
 
 export { footworkFrom };
+
+/** The same target with its miss chance multiplied by `k` (the net / wide / long split keeps its shape). */
+function scaleMiss(r: CellResult, k: number): CellResult {
+  if (k === 1) return r;
+  const { pNet, pWide, pLong } = r.metrics;
+  const miss = pNet + pWide + pLong;
+  const f = miss > 1e-6 ? Math.min(0.95, miss * k) / miss : 1;
+  return { ...r, metrics: { ...r.metrics, pNet: pNet * f, pWide: pWide * f, pLong: pLong * f } };
+}
+
+/** A side-view parabola from height `h0` that lands `D` metres away after peaking at `peak` metres. */
+function arcThrough(h0: number, D: number, peak: number): { slope: number; k: number } {
+  const top = Math.max(peak, h0 + 0.5);
+  const peakOf = (k: number) => {
+    const slope = (k * D * D - h0) / D;
+    return h0 + (slope * slope) / (4 * k);
+  };
+  // Peak height falls as k falls; bisect on k.
+  let lo = 1e-4;
+  let hi = 2;
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2;
+    if (peakOf(mid) > top) hi = mid;
+    else lo = mid;
+  }
+  const k = (lo + hi) / 2;
+  return { k, slope: (k * D * D - h0) / D };
+}
 
 function rollOutcome(rng: Rng, r: CellResult): Outcome {
   const u = rng.next();
@@ -420,7 +455,8 @@ export function startPoint(state: RallyState): RallyState {
       shots: [...state.shots, ...shots],
       phase: 'position',
       incoming: { path, label: spec.label, serve: true, forcedErrorProb: first ? 0.3 : 0.1 },
-      opp: SERVER_RECOVERY,
+      // Serve-and-volley: they follow the serve in to the first-volley spot.
+      opp: ARCHETYPES[state.archetype].serveVolley ? { x: clamp(landing.x * 0.3, -1.6, 1.6), y: 6.4 } : SERVER_RECOVERY,
     };
   }
   return state; // unreachable
@@ -444,25 +480,47 @@ function opponentHits(state: RallyState, feed = false): RallyState {
   );
   const biased = (o: ShotOption) => o.heatmap.best.score + (arch.shotBias[o.shot] ?? 0);
   const option = feed ? bestOption(options) : options.reduce((a, b) => (biased(b) > biased(a) ? b : a));
-  const chosen = feed ? option.heatmap.best : pickCell(rng, option.heatmap.cells, diff.temperature * arch.temperatureScale);
-  const outcome = feed ? 'in' : rollOutcome(rng, chosen);
+  const T = diff.temperature * arch.temperatureScale;
+  let chosen = feed ? option.heatmap.best : pickCell(rng, option.heatmap.cells, T);
+  if (!feed && state.oppZoneGrid) {
+    // Zone game: they pick a zone like you do, then the ball lands somewhere inside it.
+    const zv = zoneValues(option.heatmap, state.oppZoneGrid);
+    const zMax = Math.max(...zv.map((z) => z.score));
+    const w = zv.map((z) => Math.exp((z.score - zMax) / T));
+    let u = rng.next() * w.reduce((a, b) => a + b, 0);
+    let pickZ = zv[zv.length - 1]!;
+    for (let i = 0; i < zv.length; i++) {
+      u -= w[i]!;
+      if (u <= 0) {
+        pickZ = zv[i]!;
+        break;
+      }
+    }
+    const inside = cellsInZone(option.heatmap, pickZ.zone);
+    chosen = inside.length ? pickCell(rng, inside, T * 2.5) : pickZ.aim;
+  }
+  const outcome = feed ? 'in' : rollOutcome(rng, scaleMiss(chosen, returning ? 1 : (arch.missScale ?? 1)));
   const model = resolveShotModel(option.shot, state.oppProfile);
   const pts = worldPoints(chosen, 'far');
   const m = chosen.metrics;
   const landing = rotate(landingPoint(rng, chosen, outcome));
   const tr = m.trajectory;
+  // Their style shapes the ball: pace, a higher arc (moonballs) and a taller bounce. Not on volleys.
+  const shape = feed || ball.volleying ? {} : (arch.ball ?? {});
+  const pace = m.paceKmh * (shape.paceScale ?? 1);
+  const arc = shape.arcPeakM && outcome === 'in' ? arcThrough(tr.h0, distance(state.opp, landing), shape.arcPeakM) : null;
   const path = buildPath({
     from: state.opp,
     bounce: landing,
     h0: tr.h0,
-    slope: tr.slope,
-    k: tr.k,
-    speedMs: (m.paceKmh / 3.6) * PHYSICS.dragSpeedFactor,
+    slope: arc ? arc.slope : tr.slope,
+    k: arc ? arc.k : tr.k,
+    speedMs: (pace / 3.6) * PHYSICS.dragSpeedFactor,
     postSpeedFactor: model.postBounceSpeedFactor,
-    bounceHeightM: m.bounceHeightM,
-    peakDistM: model.postBounceTravelM * 1.2,
+    bounceHeightM: m.bounceHeightM * (shape.bounceScale ?? 1),
+    peakDistM: model.postBounceTravelM * 1.2 * (shape.bounceScale ?? 1),
     spin: model.spin,
-    speedKmh: m.paceKmh,
+    speedKmh: pace,
   });
 
   const shot: PlayShot = {
@@ -481,6 +539,7 @@ function opponentHits(state: RallyState, feed = false): RallyState {
     directionLabel: m.directionLabel,
     explanation: chosen.explanation,
     path,
+    zone: state.oppZoneGrid ? nearZoneAt(pts.target, state.oppZoneGrid)?.label : undefined,
   };
   const next: RallyState = { ...state, shots: [...state.shots, shot], oppBall: null, recover: null };
   const theirShot = `Their ${model.shortLabel}${returning ? ' return' : ''}`;
@@ -549,8 +608,11 @@ export function confirmPosition(state: RallyState, body: Vec2): RallyState {
   return { ...state, rng: rng.state, phase: 'decide', you: body, ball };
 }
 
-/** You hit `shot` at the cell `cellId`. */
-export function playYourShot(state: RallyState, shot: ShotTypeId, cellId: string): RallyState {
+/**
+ * You hit `shot` at the cell `cellId`. `opts.makeProb` replaces the target's make chance (the miss
+ * split between net / wide / long keeps its shape); `opts.label` renames the stroke (e.g. an intent).
+ */
+export function playYourShot(state: RallyState, shot: ShotTypeId, cellId: string, opts: { makeProb?: number; label?: string; zone?: string } = {}): RallyState {
   if (state.phase !== 'decide' || !state.ball) return state;
   const rng = makeRng(state.rng);
   const options = yourOptions(state, GRADING_LENS);
@@ -558,9 +620,16 @@ export function playYourShot(state: RallyState, shot: ShotTypeId, cellId: string
   const chosen = mine.heatmap.byId.get(cellId) ?? mine.heatmap.best;
   const bestOpt = options.reduce((a, b) => (b.heatmap.best.metrics.pointWinProb > a.heatmap.best.metrics.pointWinProb ? b : a));
   const best = bestOpt.heatmap.best;
-  const model = resolveShotModel(mine.shot, state.youProfile);
-  const m = chosen.metrics;
-  const outcome = rollOutcome(rng, chosen);
+  const base = resolveShotModel(mine.shot, state.youProfile);
+  const model = opts.label ? { ...base, label: opts.label, shortLabel: opts.label.toLowerCase() } : base;
+  let m = chosen.metrics;
+  if (opts.makeProb !== undefined) {
+    const miss = m.pNet + m.pWide + m.pLong;
+    const want = 1 - opts.makeProb;
+    const k = miss > 1e-6 ? want / miss : 0;
+    m = miss > 1e-6 ? { ...m, makeProb: opts.makeProb, pNet: m.pNet * k, pWide: m.pWide * k, pLong: m.pLong * k } : { ...m, makeProb: opts.makeProb, pNet: want };
+  }
+  const outcome = rollOutcome(rng, { ...chosen, metrics: m });
 
   const record: PlayShot = {
     by: 'you',
@@ -589,6 +658,7 @@ export function playYourShot(state: RallyState, shot: ShotTypeId, cellId: string
     status: chosen.status,
     ctx: { ball: state.ball, opp: state.opp },
     grade: gradeFor(m.pointWinProb, best.metrics.pointWinProb),
+    zone: opts.zone,
   };
   const next: RallyState = { ...state, shots: [...state.shots, record], ball: null, incoming: null };
   const yours = `Your ${model.shortLabel}`;

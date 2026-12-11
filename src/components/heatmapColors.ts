@@ -88,7 +88,8 @@ export const DEFAULT_DISPLAY: DisplaySettings = {
   showScores: false,
   showShotPath: true,
   showAngles: false,
-  zoomCourt: false,
+  // Phones get the zoomed court: the run-off to the fence costs too much screen.
+  zoomCourt: typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches,
 };
 
 export function paletteRgb(palette: PaletteId, value: number): Rgb {

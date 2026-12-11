@@ -8,7 +8,7 @@ export function DisplayMenu({ display, onDisplay }: { display: DisplaySettings; 
       label="View settings"
       align="right"
       button={
-        <span className="inline-flex items-center gap-1.5 rounded-md border border-white/15 px-2.5 py-1 text-xs text-slate-200 hover:bg-white/10">
+        <span className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-white/15 px-2.5 py-1 text-xs text-slate-200 hover:bg-white/10 lg:min-h-0">
           <span aria-hidden>⚙</span> View
         </span>
       }

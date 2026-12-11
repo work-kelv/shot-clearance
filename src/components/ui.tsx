@@ -40,7 +40,7 @@ export function Segmented<T extends string>({
             title={o.title}
             onClick={() => onChange(o.id)}
             className={`flex-1 whitespace-nowrap rounded-md px-1 font-medium transition-colors ${
-              size === 'md' ? 'py-1.5 text-sm' : 'py-1 text-xs'
+              size === 'md' ? 'py-2 text-sm lg:py-1.5' : 'py-2 text-xs lg:py-1'
             } ${o.id === value ? 'bg-white/15 text-white' : 'text-slate-400 hover:bg-white/10'}`}
           >
             {o.label}
@@ -67,6 +67,8 @@ export function Popover({
 }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  // Phones get a bottom sheet instead of a floating panel.
+  const [sheet, setSheet] = useState(false);
   const anchorRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const WIDTH = 300;
@@ -74,6 +76,7 @@ export function Popover({
   // Rendered in a portal with fixed positioning so scrolling panels can't clip it; kept inside the viewport.
   useLayoutEffect(() => {
     if (!open) return;
+    setSheet(window.innerWidth < 640);
     const place = () => {
       const a = anchorRef.current?.getBoundingClientRect();
       if (!a) return;
@@ -119,6 +122,29 @@ export function Popover({
         {button}
       </button>
       {open &&
+        sheet &&
+        createPortal(
+          <>
+            <div className="fixed inset-0 z-50 bg-black/50" aria-hidden />
+            <div
+              ref={panelRef}
+              role="dialog"
+              aria-label={label}
+              className="fixed inset-x-0 bottom-0 z-50 max-h-[80svh] overflow-y-auto rounded-t-2xl border-t border-white/15 bg-[var(--panel-bg,#0f1c18)] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl"
+            >
+              <div className="mb-3 flex items-center justify-between">
+                <span className="mx-auto h-1 w-10 rounded-full bg-white/25" aria-hidden />
+              </div>
+              {children}
+              <button type="button" onClick={() => setOpen(false)} className="mt-4 w-full rounded-lg border border-white/20 py-2.5 text-sm text-slate-200">
+                Done
+              </button>
+            </div>
+          </>,
+          document.body,
+        )}
+      {open &&
+        !sheet &&
         createPortal(
           <div
             ref={panelRef}
@@ -154,8 +180,8 @@ export function Term({ children, tip }: { children: ReactNode; tip: string }) {
 
 export function Toggle({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: ReactNode }) {
   return (
-    <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-slate-300">
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+    <label className="inline-flex min-h-8 cursor-pointer items-center gap-2 text-sm text-slate-300 lg:min-h-0 lg:gap-1.5 lg:text-xs">
+      <input type="checkbox" className="size-4 lg:size-auto" checked={checked} onChange={(e) => onChange(e.target.checked)} />
       {children}
     </label>
   );

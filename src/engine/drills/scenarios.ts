@@ -185,7 +185,7 @@ export const SCENARIOS: DrillScenario[] = [
     cards: { block: 'go', slice: 'risky', drive: 'avoid', loop: 'avoid' },
     coach: {
       positioning: 'Split the wide and T serves and stand well back against a big first serve: the extra metre buys the time you need to reach the wide one.',
-      placement: 'Off a big wide serve, block it back deep through the middle. Going for the line from out there is a low-percentage gamble.',
+      placement: 'Off a big wide serve, block it back through the middle, past the service line. Going for the line from out there is a low-percentage gamble.',
       selection: 'Stretched and rushed by pace: shorten the swing and block it. Their pace does the work.',
     },
   },
@@ -202,7 +202,7 @@ export const SCENARIOS: DrillScenario[] = [
     cards: { block: 'go', slice: 'risky', drive: 'avoid', loop: 'avoid' },
     coach: {
       positioning: 'Stand on the line that splits the wide and T serves, and step back against pace: a body serve hurts most when you are too close.',
-      placement: 'Jammed by a body serve, just get it back deep and central. Make them play one more ball.',
+      placement: 'Jammed by a body serve, just get it back central, past the service line. Make them play one more ball.',
       selection: 'Jammed with no room to swing: a compact block is the only stroke you can control.',
     },
   },
@@ -219,7 +219,7 @@ export const SCENARIOS: DrillScenario[] = [
     cards: { block: 'go', drive: 'risky', loop: 'avoid', approach: 'avoid' },
     coach: {
       positioning: 'The T serve is the shortest path past you: split the two serve lines, not the box, and give yourself depth against pace.',
-      placement: 'A T serve comes from the middle, so there is little angle to use. Return deep through the middle and get back into the point.',
+      placement: 'A T serve comes from the middle, so there is little angle to use. Return through the middle, past the service line and get back into the point.',
       selection: 'Even balanced, a first serve this fast rushes a full swing. A compact block keeps you in the point.',
     },
   },
@@ -236,7 +236,7 @@ export const SCENARIOS: DrillScenario[] = [
     cards: { loop: 'go', slice: 'risky', drive: 'risky', approach: 'avoid' },
     coach: {
       positioning: 'Against a kicker, step back and let it come down into your strike zone, still on the line that splits the wide and T serves.',
-      placement: 'From deep behind the baseline, go high and deep through the middle: the most margin, and deep enough to stop them attacking.',
+      placement: 'From deep behind the baseline, go high through the middle, well past the service line: the most margin, and deep enough to stop them attacking.',
       selection: 'Deep behind the baseline on a high ball: answer with height and spin. A heavy loop is safe and stops them stepping in.',
     },
   },
@@ -270,7 +270,7 @@ export const SCENARIOS: DrillScenario[] = [
     cards: { slice: 'go', block: 'risky', drive: 'avoid', loop: 'avoid' },
     coach: {
       positioning: 'Split the wide and T serves, a little back for pace. The slice wide tempts you to cheat over; do not leave the T open.',
-      placement: 'Stretched wide and low, slice it back deep through the middle. It gives you the most margin and the most time to recover.',
+      placement: 'Stretched wide and low, slice it back through the middle, past the service line. It gives you the most margin and the most time to recover.',
       selection: 'Stretched wide and low: slice it. You cannot get under a low ball with topspin from out there.',
     },
   },
@@ -288,7 +288,7 @@ export const SCENARIOS: DrillScenario[] = [
     cards: { slice: 'go', block: 'risky', drive: 'avoid', loop: 'avoid' },
     coach: {
       positioning: 'Cover the line and the crosscourt equally: stand on the bisector of their two replies, not in the middle of the court.',
-      placement: 'From out wide, send it back deep through the middle with margin. It buys you time to recover and takes away their angles.',
+      placement: 'From out wide, send it back through the middle, past the service line with margin. It buys you time to recover and takes away their angles.',
       selection: 'Stretched wide and low on a two-hander: let go with one hand and slice. It reaches further and stays low.',
     },
   },
@@ -304,7 +304,7 @@ export const SCENARIOS: DrillScenario[] = [
     cards: { block: 'go', drive: 'risky', slice: 'risky', loop: 'avoid' },
     coach: {
       positioning: 'Against flat pace, stand on the bisector a step deeper: that gap is what stops balls landing at your hips.',
-      placement: 'Jammed, aim big and deep through the middle. Anything near the lines needs a full swing you do not have.',
+      placement: 'Jammed, aim big and through the middle, past the service line. Anything near the lines needs a full swing you do not have.',
       selection: 'No room to swing: block it. A compact stroke turns their pace into depth.',
     },
   },
@@ -320,7 +320,7 @@ export const SCENARIOS: DrillScenario[] = [
     cards: { loop: 'go', slice: 'risky', drive: 'risky', approach: 'avoid' },
     coach: {
       positioning: 'Step back against heavy topspin so you meet it as it drops, on the bisector of their two replies.',
-      placement: 'From deep, loop it high and deep through the middle. Height gives you margin and pins them back too.',
+      placement: 'From deep, loop it high through the middle, well past the service line. Height gives you margin and pins them back too.',
       selection: 'Deep behind the baseline: answer with height. A heavy loop resets the rally without risk.',
     },
   },
@@ -336,7 +336,7 @@ export const SCENARIOS: DrillScenario[] = [
     cards: { slice: 'go', drive: 'risky', loop: 'avoid', approach: 'avoid' },
     coach: {
       positioning: 'Slice stays low and skids: step in to the baseline so it does not die below your knees.',
-      placement: 'Stretched and low, slice it back deep through the middle. From out wide, a crosscourt slice floats into their strike zone.',
+      placement: 'Stretched and low, slice it back through the middle, past the service line. From out wide, a crosscourt slice floats into their strike zone.',
       selection: 'Stretched wide and low: slice it. Lifting a low ball on the run is where errors come from.',
     },
   },
@@ -368,7 +368,7 @@ export const SCENARIOS: DrillScenario[] = [
     cards: { loop: 'go', block: 'risky', drive: 'risky', approach: 'avoid' },
     coach: {
       positioning: 'Deep heavy balls: start a step further back, on the bisector, so you move forward into contact rather than backwards.',
-      placement: 'Off your back foot, go high and deep through the middle. Do not try to change direction.',
+      placement: 'Off your back foot, go high through the middle, well past the service line. Do not try to change direction.',
       selection: 'Moving back, deep behind the baseline: loop it high and heavy to buy time to recover.',
     },
   },
@@ -384,7 +384,7 @@ export const SCENARIOS: DrillScenario[] = [
     cards: { block: 'go', slice: 'risky', loop: 'risky', drive: 'avoid' },
     coach: {
       positioning: 'Against a flat hitter, a deeper start on the bisector gives you the extra tenth of a second to reach the corner.',
-      placement: 'On the run there is no great deep target: a shorter crosscourt angle that pulls them wide is best, deep through the middle the safe fallback.',
+      placement: 'On the run there is no great deep target: a shorter crosscourt angle that pulls them wide is best, through the middle, past the service line the safe fallback.',
       selection: 'Rushed and stretched: shorten up and block it deep. A big swing on the run is a coin flip.',
     },
   },

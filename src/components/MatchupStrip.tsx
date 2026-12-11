@@ -45,7 +45,7 @@ export function MatchupStrip({
             label={`Edit ${labels?.[role] ?? ROLE_LABEL[role]} strokes`}
             button={
               <span
-                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs hover:bg-white/10 ${
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-2 text-xs hover:bg-white/10 lg:px-2.5 lg:py-1 ${
                   role === 'hitter' ? 'border-lime-300/50 text-lime-100' : 'border-white/20 text-slate-200'
                 }`}
               >

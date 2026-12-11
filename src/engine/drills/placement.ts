@@ -1,17 +1,17 @@
 /**
- * Placement trainer: you see the ball and your stroke, then pick a target. The heatmap engine scores
- * every target under the three lenses; your pick is rated against the best target of whichever lens
- * suits it best (a deep safe ball and a sharp attacking angle can both be right).
+ * Placement trainer: you see the ball and your stroke, then pick a target zone (9, 12 or 20 of them). The heatmap engine
+ * scores every target under the three lenses; your zone is rated against the best zone of whichever
+ * lens suits it best (a deep safe ball and a sharp attacking angle can both be right).
  */
-import { cellIdAt, type Vec2 } from '../courtGeometry';
-import { computeHeatmap, HEATMAP_MODES, type CellResult, type HeatmapMode, type HeatmapResult, type ScenarioInput } from '../heatmapCalculator';
-import { autoShot, type PlayerProfile, type ShotTypeId } from '../shotModels';
+import type { Vec2 } from '../courtGeometry';
+import { computeHeatmap, HEATMAP_MODES, type HeatmapMode, type HeatmapResult, type ScenarioInput } from '../heatmapCalculator';
+import { bestZone, rateZones, zoneAt, type ZoneGridId, type ZoneRating } from './zones';
+import { autoShot, type PlayerProfile, type ReceiverTraits, type ShotTypeId } from '../shotModels';
 import { CONTACT_HEIGHT, footworkOf, incomingBall, opponentAt, type DrillGrade, type DrillScenario } from './scenarios';
 
 export { opponentAt };
 
-/** Score bands (0–100, scaled so the best target is 100): Go ≥ 80, Risky 55–79, Avoid < 55. */
-export const PLACEMENT_BANDS = { go: 80, risky: 55 };
+export { ZONE_BANDS as PLACEMENT_BANDS } from './zones';
 
 export function drillStroke(s: DrillScenario): ShotTypeId {
   return autoShot({
@@ -23,7 +23,7 @@ export function drillStroke(s: DrillScenario): ShotTypeId {
   });
 }
 
-export function placementInput(s: DrillScenario, you: PlayerProfile, opp: PlayerProfile, mode: HeatmapMode): ScenarioInput {
+export function placementInput(s: DrillScenario, you: PlayerProfile, opp: PlayerProfile, mode: HeatmapMode, traits?: ReceiverTraits): ScenarioInput {
   return {
     format: 'singles',
     hitter: s.contact,
@@ -35,43 +35,36 @@ export function placementInput(s: DrillScenario, you: PlayerProfile, opp: Player
     opponentProfiles: [opp],
     incoming: incomingBall(s),
     footwork: footworkOf(s),
+    opponentTraits: traits,
   };
 }
 
 export type LensMaps = Record<HeatmapMode, HeatmapResult>;
 
-export function lensMaps(s: DrillScenario, you: PlayerProfile, opp: PlayerProfile): LensMaps {
+/** `traits`: the opponent persona's weak spots (they change which zones are best). */
+export function lensMaps(s: DrillScenario, you: PlayerProfile, opp: PlayerProfile, traits?: ReceiverTraits): LensMaps {
   const out = {} as LensMaps;
-  for (const m of HEATMAP_MODES) out[m.id] = computeHeatmap(placementInput(s, you, opp, m.id));
+  for (const m of HEATMAP_MODES) out[m.id] = computeHeatmap(placementInput(s, you, opp, m.id, traits));
   return out;
 }
 
 export interface PlacementResult {
   grade: DrillGrade;
-  /** 0–100 (best target = 100) in the lens that rates your pick highest. */
+  /** 0–100 (best zone = 100) in the lens that rates your zone highest. */
   rating: number;
   lens: HeatmapMode;
-  /** Your target's cell in that lens (null if you picked outside the court). */
-  cell: CellResult | null;
-  best: CellResult;
+  /** Your zone (null if you aimed outside the court). */
+  zone: ZoneRating | null;
+  best: ZoneRating;
+  /** Every zone's rating, for the reveal. */
+  zones: ZoneRating[];
 }
 
-export function gradePlacement(maps: LensMaps, pick: Vec2): PlacementResult {
-  const id = cellIdAt(pick, 'singles');
-  let top: PlacementResult | null = null;
-  for (const m of HEATMAP_MODES) {
-    const hm = maps[m.id];
-    const cell = id ? (hm.byId.get(id) ?? null) : null;
-    // Rescale this lens so its worst target is 0 and its best is 100, then square it so only
-    // targets close to the best earn a Go (about a quarter of the court in a typical drill).
-    const lo = hm.cells.reduce((m, c) => Math.min(m, c.score), 100);
-    const f = cell ? Math.max(0, (cell.score - lo) / Math.max(1, hm.best.score - lo)) : 0;
-    const rating = Math.round(100 * f * f);
-    // A ball that misses too often is never a Go, whatever the lens.
-    const capped = cell && cell.metrics.makeProb < 0.5 ? Math.min(rating, PLACEMENT_BANDS.risky - 1) : rating;
-    if (!top || capped > top.rating) top = { grade: 'avoid', rating: capped, lens: m.id, cell, best: hm.best };
-  }
-  const r = top!;
-  r.grade = r.rating >= PLACEMENT_BANDS.go ? 'go' : r.rating >= PLACEMENT_BANDS.risky ? 'risky' : 'avoid';
-  return r;
+/** Grade an aim point by the zone it falls in. */
+export function gradePlacement(maps: LensMaps, pick: Vec2, grid: ZoneGridId = 'big'): PlacementResult {
+  const zones = rateZones(maps, grid);
+  const best = bestZone(zones);
+  const z = zoneAt(pick, grid);
+  const mine = z ? zones.find((r) => r.zone.id === z.id)! : null;
+  return { grade: mine?.grade ?? 'avoid', rating: mine?.rating ?? 0, lens: mine?.lens ?? best.lens, zone: mine, best, zones };
 }

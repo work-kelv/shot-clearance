@@ -3,10 +3,12 @@ import type { BallPath, PathStage, PositionGrade, PositionPreview } from '../../
 import { CELL_DEPTH, CELL_WIDTH, cellIdAt, clampToBounds, type Vec2 } from '../../engine/courtGeometry';
 import type { CellResult, HeatmapMode, HeatmapResult } from '../../engine/heatmapCalculator';
 import { clampRecovery, type PlayShot, type RallyState, type ShotReview } from '../../engine/rally/rally';
-import { farServiceBox, serviceBox } from '../../engine/rally/serve';
+import { SERVE_FULL_MARGIN_M, farServiceBox, serviceBox } from '../../engine/rally/serve';
 import { forehandSideSign } from '../../engine/shotModels';
-import { AngleLabel, CourtLinesAndNet, arcLabelPos, arcPath, screenDir, CourtSurface, HeatmapImage, PlayerMarker, S, capture, makeView, pointerToWorld, useHeatmapImage, type View } from '../courtDraw';
+import { AngleLabel, CourtLinesAndNet, arcLabelPos, arcPath, screenDir, CourtSurface, HeatmapImage, PlayerMarker, S, fs, useTextScale, useTouchDragGuard, capture, makeView, pointerToWorld, useHeatmapImage, type View } from '../courtDraw';
 import type { DisplaySettings } from '../heatmapColors';
+import { zoneAt, type ZoneGridId, type ZoneId, type ZoneRating } from '../../engine/drills/zones';
+import { DistanceGuides, DistanceTag, ServeLanes, SpotReadout, ZoneGrid } from '../courtAids';
 
 interface Props {
   state: RallyState;
@@ -33,6 +35,15 @@ interface Props {
   recReveal?: { chosen: Vec2; recommended: Vec2; from: Vec2 } | null;
   onPickCell: (id: string) => void;
   onMoveYou: (p: Vec2) => void;
+  /** Placement trainer: aim at one of 9 zones (and, after the shot, each zone's rating). */
+  zones?: { grid: ZoneGridId; picked: ZoneId | null; ratings: ZoneRating[] | null } | null;
+  onPickZone?: (z: ZoneId) => void;
+  /** Positioning trainer: metre guides and a live readout of where you stand. */
+  guides?: boolean;
+  /** Second line per far-half zone (review: ⚡ chance to end the point). */
+  zoneNotes?: Record<string, string>;
+  /** Zone game: the zone on your half their ball was aimed at. */
+  theirZones?: { grid: ZoneGridId; picked: ZoneId | null } | null;
 }
 
 const YOU_COLOUR = '#bef264';
@@ -42,10 +53,12 @@ export const LENS_LETTER: Record<HeatmapMode, string> = { 'high-percentage': 'S'
 const LENS_COLOUR: Record<HeatmapMode, string> = { 'high-percentage': '#7dd3fc', 'expected-value': '#f5f5f4', aggressive: '#fda4af' };
 export const STAGE_LABEL: Record<PathStage, string> = { air: 'volley', rising: 'on the rise', peak: 'at the top', falling: 'dropping' };
 
-export function PlayCourt({ state, display, heatmap, selected, recoveryPos, showRecoveryHint, preview, positionHint, review, aim, aimInfo, onAim, posReveal, recReveal, onPickCell, onMoveYou }: Props) {
+export function PlayCourt({ state, display, heatmap, selected, recoveryPos, showRecoveryHint, preview, positionHint, review, aim, aimInfo, onAim, posReveal, recReveal, onPickCell, onMoveYou, zones, onPickZone, guides = false, zoneNotes, theirZones }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [dragging, setDragging] = useState(false);
   const v = useMemo(() => makeView(display.zoomCourt), [display.zoomCourt]);
+  const ts = useTextScale(svgRef, v.W, v.H);
+  useTouchDragGuard(svgRef);
   const { sx, sy } = v;
   const img = useHeatmapImage(heatmap, display);
   const { phase } = state;
@@ -64,6 +77,11 @@ export function PlayCourt({ state, display, heatmap, selected, recoveryPos, show
     }
     if (phase === 'serve' && p.y > 0) {
       onAim(p);
+      return;
+    }
+    if (phase === 'decide' && p.y > 0 && onPickZone) {
+      const z = zoneAt(p, zones?.grid ?? 'big');
+      if (z) onPickZone(z.id);
       return;
     }
     if (phase === 'decide' && p.y > 0) {
@@ -93,7 +111,7 @@ export function PlayCourt({ state, display, heatmap, selected, recoveryPos, show
     <svg
       ref={svgRef}
       viewBox={`0 0 ${v.W} ${v.H}`}
-      className="h-auto w-full max-w-full lg:h-full lg:max-h-full lg:w-auto touch-none select-none rounded-xl"
+      className="h-auto w-full max-w-full max-lg:max-h-[calc(100svh-var(--court-chrome,170px))] lg:h-full lg:max-h-full lg:w-auto touch-manipulation select-none rounded-xl"
       role="application"
       aria-label={
         phase === 'decide'
@@ -106,7 +124,7 @@ export function PlayCourt({ state, display, heatmap, selected, recoveryPos, show
       onPointerMove={onMove}
       onPointerUp={onUp}
       onPointerCancel={onUp}
-      style={{ cursor: phase === 'decide' || phase === 'serve' ? 'crosshair' : movable ? (dragging ? 'grabbing' : 'pointer') : 'default' }}
+      style={{ cursor: phase === 'decide' || phase === 'serve' ? 'crosshair' : movable ? (dragging ? 'grabbing' : 'pointer') : 'default', ['--ts' as string]: ts }}
     >
       <CourtSurface v={v} />
       <HeatmapImage v={v} href={img} format="singles" opacity={0.92} />
@@ -121,6 +139,10 @@ export function PlayCourt({ state, display, heatmap, selected, recoveryPos, show
         />
       )}
       <CourtLinesAndNet v={v} format="singles" netLabels={false} />
+      {servePending && <ServeLanes v={v} side={state.side} far={youServe} margin={youServe ? SERVE_FULL_MARGIN_M : 0} />}
+      {zones && <ZoneGrid v={v} grid={zones.grid} picked={zones.picked} ratings={zones.ratings} notes={zoneNotes} />}
+      {theirZones && <ZoneGrid v={v} grid={theirZones.grid} picked={theirZones.picked} half="near" faint />}
+      {guides && (movable || posReveal || recReveal) && <DistanceGuides v={v} />}
       {servePending && (
         <AngleLabel x={sx((box.minX + box.maxX) / 2)} y={youServe ? sy(box.minY) - 8 : sy(box.maxY) + 14} color="#fde68a" size={9.5} text={youServe ? `serve into their ${state.side} court` : `serve to your ${state.side} court`} />
       )}
@@ -139,7 +161,7 @@ export function PlayCourt({ state, display, heatmap, selected, recoveryPos, show
           <circle cx={sx(aim.x)} cy={sy(aim.y)} r={9} fill="rgba(253,224,71,0.2)" stroke="#fde047" strokeWidth={2} />
           <line x1={sx(aim.x) - 13} y1={sy(aim.y)} x2={sx(aim.x) + 13} y2={sy(aim.y)} stroke="#fde047" strokeWidth={1.2} />
           <line x1={sx(aim.x)} y1={sy(aim.y) - 13} x2={sx(aim.x)} y2={sy(aim.y) + 13} stroke="#fde047" strokeWidth={1.2} />
-          {aimInfo && <AngleLabel x={sx(aim.x)} y={sy(aim.y) - 18} color="#fef08a" size={10} text={aimInfo} />}
+          {aimInfo && <AngleLabel x={sx(aim.x)} y={sy(aim.y) + 26} color="#fef08a" size={10} text={aimInfo} />}
         </g>
       )}
 
@@ -147,6 +169,7 @@ export function PlayCourt({ state, display, heatmap, selected, recoveryPos, show
         <g pointerEvents="none">
           <line x1={sx(posReveal.chosen.x)} y1={sy(posReveal.chosen.y)} x2={sx(posReveal.best.x)} y2={sy(posReveal.best.y)} stroke="#7dd3fc" strokeWidth={1.4} strokeDasharray="3 3" />
           <Diamond v={v} p={posReveal.best} fill="#7dd3fc" />
+          {guides && <DistanceTag v={v} from={posReveal.chosen} to={posReveal.best} color="#bae6fd" />}
           <AngleLabel x={sx(posReveal.best.x)} y={sy(posReveal.best.y) + 18} color="#bae6fd" size={9.5} text="best place to meet it" />
         </g>
       )}
@@ -155,6 +178,7 @@ export function PlayCourt({ state, display, heatmap, selected, recoveryPos, show
           <line x1={sx(recReveal.from.x)} y1={sy(recReveal.from.y)} x2={sx(recReveal.recommended.x)} y2={sy(recReveal.recommended.y)} stroke="#c4b5fd" strokeWidth={1} strokeDasharray="1.5 4" opacity={0.8} />
           <line x1={sx(recReveal.chosen.x)} y1={sy(recReveal.chosen.y)} x2={sx(recReveal.recommended.x)} y2={sy(recReveal.recommended.y)} stroke="#c4b5fd" strokeWidth={1.4} />
           <Diamond v={v} p={recReveal.recommended} />
+          {guides && <DistanceTag v={v} from={recReveal.chosen} to={recReveal.recommended} color="#ddd6fe" />}
           <AngleLabel x={sx(recReveal.recommended.x)} y={sy(recReveal.recommended.y) + 18} color="#ddd6fe" size={9.5} text="best recovery" />
         </g>
       )}
@@ -227,6 +251,7 @@ export function PlayCourt({ state, display, heatmap, selected, recoveryPos, show
       ) : null}
       <PlayerMarker v={v} role="opponent" p={oppShown} label="OPP" fill={OPP_COLOUR} text="#0f172a" fhSign={forehandSideSign(state.oppProfile, true)} draggable={false} />
       <PlayerMarker v={v} role="you" p={you} label="YOU" fill="#d9f99d" text="#14532d" fhSign={forehandSideSign(state.youProfile, false)} draggable={movable} />
+      {guides && (phase === 'ready' || phase === 'recover') && <SpotReadout v={v} p={you} />}
     </svg>
   );
 }
@@ -309,7 +334,7 @@ function PathTrace({ s, path, v, faded, detailed }: { s: PlayShot; path: BallPat
 function MissMark({ v, p, text }: { v: View; p: Vec2; text: string | null }) {
   return (
     <>
-      <text x={v.sx(p.x)} y={v.sy(p.y) + 4.5} textAnchor="middle" fontSize={14} fontWeight={800} fill="#f87171">
+      <text x={v.sx(p.x)} y={v.sy(p.y) + 4.5} textAnchor="middle" style={{ fontSize: fs(14) }} fontWeight={800} fill="#f87171">
         ✕
       </text>
       {text && <AngleLabel x={v.sx(p.x)} y={v.sy(p.y) - 12} color="#fca5a5" size={10} text={text} />}
@@ -390,7 +415,7 @@ function ReviewOverlay({ v, review, geometry }: { v: View; review: ShotReview; g
         return (
           <g key={g.result.cell.id}>
             <rect x={sx(p.x) - w / 2} y={sy(p.y) - 8} width={w} height={16} rx={8} fill="rgba(11,29,23,0.88)" stroke={LENS_COLOUR[g.mode]} strokeWidth={1.5} />
-            <text x={sx(p.x)} y={sy(p.y) + 3.8} textAnchor="middle" fontSize={10.5} fontWeight={800} fill={LENS_COLOUR[g.mode]}>
+            <text x={sx(p.x)} y={sy(p.y) + 3.8} textAnchor="middle" style={{ fontSize: fs(10.5) }} fontWeight={800} fill={LENS_COLOUR[g.mode]}>
               {label}
             </text>
           </g>

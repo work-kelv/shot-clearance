@@ -1,19 +1,16 @@
 /** The court for the three tactical trainers: commit on it, then see the answer drawn on it. */
 import { useId, useMemo, useRef, useState, type PointerEvent } from 'react';
-import { CELL_DEPTH, CELL_WIDTH, COURT, cellIdAt, clampToBounds, type Vec2 } from '../../engine/courtGeometry';
-import type { CellResult, HeatmapMode, HeatmapResult } from '../../engine/heatmapCalculator';
+import { clampToBounds, type Vec2 } from '../../engine/courtGeometry';
 import { POSITION_TOL, positioningAnswer, type PositioningAnswer } from '../../engine/drills/positioning';
 import { incomingBadge, opponentAt, type DrillScenario } from '../../engine/drills/scenarios';
 import type { TrainerId } from '../../engine/drills/tracker';
-import { AngleLabel, CourtLinesAndNet, CourtSurface, HeatmapImage, PlayerMarker, S, capture, makeView, pointerToWorld, useHeatmapImage } from '../courtDraw';
+import { zoneAt, type ZoneGridId, type ZoneRating } from '../../engine/drills/zones';
+import { DistanceGuides, DistanceTag, ServeLanes, SpotReadout, ZoneGrid } from '../courtAids';
+import { AngleLabel, CourtLinesAndNet, CourtSurface, PlayerMarker, S, useTextScale, capture, makeView, pointerToWorld } from '../courtDraw';
 import type { DisplaySettings } from '../heatmapColors';
-import { LENS_LETTER } from '../rally/PlayCourt';
-
-const LENS_COLOUR: Record<HeatmapMode, string> = { 'high-percentage': '#7dd3fc', 'expected-value': '#f5f5f4', aggressive: '#fda4af' };
 
 export interface PlacementReveal {
-  heatmap: HeatmapResult;
-  bests: { mode: HeatmapMode; cell: CellResult }[];
+  zones: ZoneRating[];
   recovery: Vec2;
 }
 
@@ -26,21 +23,27 @@ interface Props {
   committed: boolean;
   positioning: PositioningAnswer | null;
   placement: PlacementReveal | null;
+  /** Placement: the zone grid size. */
+  grid?: ZoneGridId;
 }
 
-export function DrillCourt({ trainer, scenario: s, display, pick, onPick, committed, positioning, placement }: Props) {
+export function DrillCourt({ trainer, scenario: s, display, pick, onPick, committed, positioning, placement, grid = 'big' }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const uid = useId().replace(/:/g, '');
   const [dragging, setDragging] = useState(false);
   const v = useMemo(() => makeView(display.zoomCourt), [display.zoomCourt]);
+  const ts = useTextScale(svgRef, v.W, v.H);
   const { sx, sy } = v;
-  const img = useHeatmapImage(placement?.heatmap ?? null, display);
   const o = s.incoming.origin;
   const interactive = !committed && trainer !== 'selection';
 
   const accept = (p: Vec2) => {
     if (trainer === 'positioning' && p.y < 0.5) onPick(clampToBounds(p, 'hitter'));
-    if (trainer === 'placement' && p.y > 0) onPick(p);
+    if (trainer === 'placement') {
+      // Placement aims at a zone: snap to its centre.
+      const z = zoneAt(p, grid);
+      if (z) onPick(z.center);
+    }
   };
   const onDown = (e: PointerEvent<SVGSVGElement>) => {
     if (!interactive) return;
@@ -73,7 +76,7 @@ export function DrillCourt({ trainer, scenario: s, display, pick, onPick, commit
     <svg
       ref={svgRef}
       viewBox={`0 0 ${v.W} ${v.H}`}
-      className="h-auto w-full max-w-full lg:h-full lg:max-h-full lg:w-auto touch-none select-none rounded-xl"
+      className="h-auto w-full max-w-full max-lg:max-h-[calc(100svh-var(--court-chrome,170px))] lg:h-full lg:max-h-full lg:w-auto touch-manipulation select-none rounded-xl"
       role="application"
       aria-label={
         trainer === 'positioning'
@@ -86,7 +89,7 @@ export function DrillCourt({ trainer, scenario: s, display, pick, onPick, commit
       onPointerMove={onMove}
       onPointerUp={onUp}
       onPointerCancel={onUp}
-      style={{ cursor: interactive ? (trainer === 'placement' ? 'crosshair' : dragging ? 'grabbing' : 'pointer') : 'default' }}
+      style={{ cursor: interactive ? (trainer === 'placement' ? 'crosshair' : dragging ? 'grabbing' : 'pointer') : 'default', ['--ts' as string]: ts }}
     >
       <defs>
         <marker id={`arw${uid}`} viewBox="0 0 10 10" refX={8} refY={5} markerWidth={7} markerHeight={7} orient="auto-start-reverse">
@@ -94,8 +97,10 @@ export function DrillCourt({ trainer, scenario: s, display, pick, onPick, commit
         </marker>
       </defs>
       <CourtSurface v={v} />
-      {placement && <HeatmapImage v={v} href={img} format="singles" opacity={0.92} />}
       <CourtLinesAndNet v={v} format="singles" netLabels={false} />
+      {trainer === 'placement' && <ZoneGrid v={v} grid={grid} picked={pick ? (zoneAt(pick, grid)?.id ?? null) : null} ratings={placement?.zones ?? null} />}
+      {trainer === 'positioning' && <DistanceGuides v={v} />}
+      {trainer === 'positioning' && s.serveSide && <ServeLanes v={v} side={s.serveSide} far={false} />}
 
       {/* Positioning: their two most dangerous replies. */}
       {trainer === 'positioning' &&
@@ -181,7 +186,7 @@ export function DrillCourt({ trainer, scenario: s, display, pick, onPick, commit
             stroke="#67e8f9"
             strokeWidth={2}
           />
-          {pick && <line x1={sx(pick.x)} y1={sy(pick.y)} x2={sx(positioning.optimal.x)} y2={sy(positioning.optimal.y)} stroke="#e2e8f0" strokeWidth={1} strokeDasharray="3 3" />}
+          {pick && <DistanceTag v={v} from={pick} to={positioning.optimal} />}
           <AngleLabel x={sx(positioning.optimal.x)} y={sy(positioning.optimal.y) + POSITION_TOL.riskyDepth * S + 14} color="#a5f3fc" size={10} text={`best spot · ${positioning.depth.move}`} />
         </g>
       )}
@@ -189,14 +194,6 @@ export function DrillCourt({ trainer, scenario: s, display, pick, onPick, commit
       {/* Placement answer: best targets per lens and where to recover. */}
       {placement && (
         <g pointerEvents="none">
-          {groupBests(placement.bests).map((g) => (
-            <g key={g.cell.cell.id}>
-              <circle cx={sx(g.cell.cell.center.x)} cy={sy(g.cell.cell.center.y)} r={11} fill="#0b1d17" stroke={LENS_COLOUR[g.mode]} strokeWidth={2} />
-              <text x={sx(g.cell.cell.center.x)} y={sy(g.cell.cell.center.y) + 3.5} textAnchor="middle" fontSize={g.letters.length > 1 ? 8 : 10} fontWeight={700} fill={LENS_COLOUR[g.mode]}>
-                {g.letters.join('·')}
-              </text>
-            </g>
-          ))}
           <line x1={sx(s.contact.x)} y1={sy(s.contact.y)} x2={sx(placement.recovery.x)} y2={sy(placement.recovery.y)} stroke="#c4b5fd" strokeWidth={1.5} strokeDasharray="5 4" />
           <path
             d={`M ${sx(placement.recovery.x)} ${sy(placement.recovery.y) - 9} l 9 9 l -9 9 l -9 -9 z`}
@@ -208,30 +205,10 @@ export function DrillCourt({ trainer, scenario: s, display, pick, onPick, commit
         </g>
       )}
 
-      {/* Your placement target. */}
-      {trainer === 'placement' && pick && (
-        <g pointerEvents="none">
-          {placementCell(pick) && (
-            <rect
-              x={sx(placementCell(pick)!.x0)}
-              y={sy(placementCell(pick)!.y1)}
-              width={CELL_WIDTH * S}
-              height={CELL_DEPTH * S}
-              fill="none"
-              stroke="#fde047"
-              strokeWidth={2}
-            />
-          )}
-          <circle cx={sx(pick.x)} cy={sy(pick.y)} r={9} fill="none" stroke="#fde047" strokeWidth={2.5} />
-          <line x1={sx(pick.x) - 14} y1={sy(pick.y)} x2={sx(pick.x) + 14} y2={sy(pick.y)} stroke="#fde047" strokeWidth={1.5} />
-          <line x1={sx(pick.x)} y1={sy(pick.y) - 14} x2={sx(pick.x)} y2={sy(pick.y) + 14} stroke="#fde047" strokeWidth={1.5} />
-          <AngleLabel x={sx(pick.x)} y={sy(pick.y) - 20} color="#fef08a" size={9.5} text="your target" />
-        </g>
-      )}
-
       {you && <PlayerMarker v={v} role="hitter" p={you} label="You" fill="#bef264" text="#1a2e05" draggable={false} />}
+      {trainer === 'positioning' && pick && <SpotReadout v={v} p={pick} />}
       {trainer === 'positioning' && !pick && (
-        <AngleLabel x={sx(0)} y={sy(-8)} color="#e2e8f0" size={11} text="click where you would stand as they hit" />
+        <AngleLabel x={sx(0)} y={sy(-7)} color="#e2e8f0" size={11} text="tap where you would stand" />
       )}
     </svg>
   );
@@ -239,26 +216,4 @@ export function DrillCourt({ trainer, scenario: s, display, pick, onPick, commit
 
 function positioningThreats(s: DrillScenario) {
   return positioningAnswer(s).threats;
-}
-
-/** Cell bounds of a pick (for the highlight). */
-function placementCell(p: Vec2): { x0: number; y1: number } | null {
-  const id = cellIdAt(p, 'singles');
-  if (!id) return null;
-  const m = /^r(\d+)c(\d+)$/.exec(id);
-  if (!m) return null;
-  const row = Number(m[1]);
-  const col = Number(m[2]);
-  return { x0: -COURT.halfSinglesWidth + col * CELL_WIDTH, y1: (row + 1) * CELL_DEPTH };
-}
-
-/** Lenses that agree on a cell share one marker ("S·B"). */
-function groupBests(bests: { mode: HeatmapMode; cell: CellResult }[]) {
-  const groups = new Map<string, { cell: CellResult; letters: string[]; mode: HeatmapMode }>();
-  for (const b of bests) {
-    const g = groups.get(b.cell.cell.id);
-    if (g) g.letters.push(LENS_LETTER[b.mode]);
-    else groups.set(b.cell.cell.id, { cell: b.cell, letters: [LENS_LETTER[b.mode]], mode: b.mode });
-  }
-  return [...groups.values()];
 }

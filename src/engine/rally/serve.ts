@@ -144,6 +144,9 @@ export function farServiceBox(side: ServeSide) {
   return { minX: -b.maxX, maxX: -b.minX, minY: -b.maxY, maxY: -b.minY };
 }
 
+/** Inside this distance from the lines a serve loses some of its chance of going in. */
+export const SERVE_FULL_MARGIN_M = 0.8;
+
 /** Margin (m) from the nearest line that counts (sideline / centre line / service line); negative = outside. */
 export function boxMargin(target: Vec2, side: ServeSide): number {
   const b = farServiceBox(side);
@@ -154,13 +157,16 @@ export function boxMargin(target: Vec2, side: ServeSide): number {
 export function yourServeInProb(target: Vec2, side: ServeSide, style: YourServeStyle): number {
   const m = boxMargin(target, side);
   if (m < 0) return 0.03;
-  return YOUR_SERVE[style].baseIn * (0.55 + 0.45 * Math.min(1, m / 0.8));
+  return YOUR_SERVE[style].baseIn * (0.55 + 0.45 * Math.min(1, m / SERVE_FULL_MARGIN_M));
 }
 
-/** Wide / body / T, from where in the box you aim (relative to their ready position). */
+/** Distance from the centre line (m) where the T lane ends and the wide lane starts. */
+export const SERVE_LANE_EDGES: [number, number] = [1.1, 2.9];
+
+/** Wide / body / T, from how far from the centre line you aim. */
 export function classifyServe(target: Vec2): ServeType {
   const ax = Math.abs(target.x);
-  if (ax < 1.1) return 't';
-  if (ax > 2.9) return 'wide';
+  if (ax < SERVE_LANE_EDGES[0]) return 't';
+  if (ax > SERVE_LANE_EDGES[1]) return 'wide';
   return 'body';
 }

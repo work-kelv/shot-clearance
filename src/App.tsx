@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { applyTheme, savedTheme, type SlamTheme } from './components/slamThemes';
 import { APP_VIEWS, DEFAULT_PROFILES, type AppView, type Detail, type ProfiledRole, type Profiles } from './appTypes';
-import { Header } from './components/Header';
+import { Header, MobileNav } from './components/Header';
 import { DEFAULT_DISPLAY, type DisplaySettings } from './components/heatmapColors';
 import { PlayView } from './components/rally/PlayView';
 import { SandboxView } from './components/SandboxView';
@@ -29,7 +29,7 @@ export default function App() {
     setProfiles((ps) => ({ ...ps, [role]: { ...ps[role], ...patch } }));
 
   return (
-    <div className="flex min-h-full flex-col lg:h-full">
+    <div className="flex min-h-full flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] lg:h-full lg:pb-0">
       <Header theme={theme} onTheme={setTheme} view={view} onView={setView} detail={detail} onDetail={setDetail} display={display} onDisplay={updateDisplay} />
       {/* All views stay mounted so a match in progress survives switching tabs. */}
       <div className={view === 'play' ? 'contents' : 'hidden'}>
@@ -40,12 +40,13 @@ export default function App() {
       </div>
       {(['positioning', 'placement', 'selection'] as TrainerId[]).map((t) => (
         <div key={t} className={view === t ? 'contents' : 'hidden'}>
-          <DrillsView trainer={t} profiles={profiles} onProfile={updateProfile} display={display} />
+          <DrillsView trainer={t} profiles={profiles} onProfile={updateProfile} display={display} archetype={archetype} onArchetype={setArchetype} />
         </div>
       ))}
       <div className={view === 'log' ? 'contents' : 'hidden'}>
         <LogView />
       </div>
+      <MobileNav view={view} onView={setView} />
     </div>
   );
 }

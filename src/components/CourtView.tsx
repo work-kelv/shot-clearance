@@ -29,6 +29,9 @@ import {
   scoreRange,
   screenDir,
   useHeatmapImage,
+  useTextScale,
+  useTouchDragGuard,
+  fs,
 } from './courtDraw';
 import { STATUS_STYLE, colourPosition, isLight, paletteRgb, type DisplaySettings } from './heatmapColors';
 
@@ -65,6 +68,8 @@ export function CourtView({ heatmap, format, players, activeCell, selectedId, di
   const [dragging, setDragging] = useState<PlayerRole | null>(null);
   const [hoverId, setHoverId] = useState<string | null>(null);
   const v = useMemo(() => makeView(display.zoomCourt), [display.zoomCourt]);
+  const ts = useTextScale(svgRef, v.W, v.H);
+  useTouchDragGuard(svgRef);
   const { sx, sy } = v;
   const heatmapImage = useHeatmapImage(heatmap, display);
   const { showGrid, showShotPath, showAngles, showScores } = display;
@@ -150,7 +155,7 @@ export function CourtView({ heatmap, format, players, activeCell, selectedId, di
     <svg
       ref={svgRef}
       viewBox={`0 0 ${v.W} ${v.H}`}
-      className="h-auto w-full max-w-full lg:h-full lg:max-h-full lg:w-auto touch-none select-none rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+      className="h-auto w-full max-w-full max-lg:max-h-[calc(100svh-var(--court-chrome,170px))] lg:h-full lg:max-h-full lg:w-auto touch-manipulation select-none rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
       role="application"
       aria-label="Tennis court. Drag the players; click the far half to pin a target. Arrow keys move the pinned target."
       tabIndex={0}
@@ -160,7 +165,7 @@ export function CourtView({ heatmap, format, players, activeCell, selectedId, di
       onPointerCancel={endDrag}
       onPointerLeave={() => !dragging && setHoverId(null)}
       onKeyDown={handleKeyDown}
-      style={{ cursor: dragging ? 'grabbing' : 'crosshair' }}
+      style={{ cursor: dragging ? 'grabbing' : 'crosshair', ['--ts' as string]: ts }}
     >
       <CourtSurface v={v} />
       <HeatmapImage v={v} href={heatmapImage} format={format} />
@@ -260,7 +265,7 @@ export function CourtView({ heatmap, format, players, activeCell, selectedId, di
               stroke={isCurrent ? '#0b1d17' : LENS_COLOUR[group[0]!.mode]}
               strokeWidth={1.5}
             />
-            <text x={sx(c.center.x)} y={sy(c.center.y) + 3.8} textAnchor="middle" fontSize={10.5} fontWeight={800} fill={isCurrent ? '#0b1d17' : LENS_COLOUR[group[0]!.mode]}>
+            <text x={sx(c.center.x)} y={sy(c.center.y) + 3.8} textAnchor="middle" style={{ fontSize: fs(10.5) }} fontWeight={800} fill={isCurrent ? '#0b1d17' : LENS_COLOUR[group[0]!.mode]}>
               {label}
             </text>
           </g>
