@@ -1,6 +1,7 @@
 /** Feedback cards for the live (in-rally) Placement and Shot Selection trainers. */
 import type { LiveSelection } from '../../engine/drills/live';
 import type { PlacementResult } from '../../engine/drills/placement';
+import type { PatternCheck } from '../../engine/drills/patterns';
 import { INTENT_LABEL, type DrillGrade, type Intent } from '../../engine/drills/scenarios';
 import { coachRule } from '../../engine/drills/selection';
 import { zoneLabel } from '../../engine/drills/zones';
@@ -11,7 +12,21 @@ import { pct0 } from '../ui';
 export const DRILL_STATUS = { go: 'cleared', risky: 'caution', avoid: 'denied' } as const;
 
 /** `session`: this visit's live placement ratings against the current persona, newest last. */
-export function LiveZoneResult({ r, session, persona }: { r: PlacementResult; session?: { rating: number; grade: DrillGrade }[]; persona?: string }) {
+export function LiveZoneResult({
+  r,
+  session,
+  persona,
+  shape,
+  check,
+}: {
+  r: PlacementResult;
+  session?: { rating: number; grade: DrillGrade }[];
+  persona?: string;
+  /** How the ball travelled (height over the net, spin, change of direction). */
+  shape?: string;
+  /** Pattern drill: did this shot follow the pattern? */
+  check?: PatternCheck | null;
+}) {
   const z = r.zone;
   return (
     <section className="flex flex-col gap-2 rounded-xl border border-white/15 bg-black/20 p-3.5 text-sm text-slate-200">
@@ -22,6 +37,12 @@ export function LiveZoneResult({ r, session, persona }: { r: PlacementResult; se
       {z && (
         <p className="text-xs text-slate-300">
           Aiming there: {pct0(z.value.makeProb)} land in, {pct0(z.value.pointWinProb)} of points won.
+        </p>
+      )}
+      {shape && <p className="text-xs text-slate-300">Shape: {shape}.</p>}
+      {check && (
+        <p className={`text-xs font-medium ${check.ok ? 'text-lime-200' : 'text-rose-200'}`}>
+          {check.ok ? `✓ On pattern: ${check.wanted}.` : `✕ Off pattern: it wanted ${check.wanted}.`}
         </p>
       )}
       <p className="text-xs text-slate-300">

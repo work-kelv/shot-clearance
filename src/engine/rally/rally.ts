@@ -613,6 +613,13 @@ export function confirmPosition(state: RallyState, body: Vec2): RallyState {
   return { ...state, rng: rng.state, phase: 'decide', you: body, ball };
 }
 
+/** Shot clock: you didn't commit in time, so the ball gets past you and it's their point. */
+export function lateToBall(state: RallyState): RallyState {
+  if (state.phase !== 'position' || !state.incoming) return state;
+  const rng = makeRng(state.rng);
+  return over(state, rng, 'opp', 'unreachable', `Too slow: the shot clock ran out before you met ${state.incoming.serve ? 'the serve' : 'their ball'}.`);
+}
+
 /**
  * You hit `shot` at the cell `cellId`. `opts.makeProb` replaces the target's make chance (the miss
  * split between net / wide / long keeps its shape); `opts.label` renames the stroke (e.g. an intent).

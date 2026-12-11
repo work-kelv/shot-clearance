@@ -7,7 +7,9 @@ import { colourPosition, paletteRgb, type DisplaySettings } from './heatmapColor
 export const S = 32; // SVG px per metre
 
 /** SVG font size that grows with the court's --ts text scale (set on the <svg>), so labels stay readable when the court is drawn small. */
-export const fs = (n: number) => `calc(${n}px * var(--ts, 1))`;
+export const fs = (n: number) => `calc(${Math.max(n, MIN_LABEL_PX)}px * var(--ts, 1))`;
+/** No court label is drawn smaller than this (before the text scale). */
+export const MIN_LABEL_PX = 10.5;
 
 /**
  * Touch: a finger that lands on a player (or anywhere, with `always`) drags it; any other swipe over the court scrolls
@@ -323,8 +325,9 @@ export function AngleLabel({ x, y, text, color, size = 10.5 }: { x: number; y: n
       fontFamily="ui-monospace, monospace"
       fill={color}
       paintOrder="stroke"
-      stroke="#0b1d17"
-      strokeWidth={3}
+      stroke="#06110d"
+      strokeWidth={4.5}
+      strokeLinejoin="round"
       pointerEvents="none"
     >
       {text}

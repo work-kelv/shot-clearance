@@ -155,7 +155,9 @@ export function PlayCourt({ state, display, heatmap, selected, recoveryPos, show
           y={sy(box.maxY)}
           width={(box.maxX - box.minX) * S}
           height={(box.maxY - box.minY) * S}
-          fill="rgba(250,204,21,0.07)"
+          fill="rgba(250,204,21,0.16)"
+          stroke="rgba(253,224,71,0.9)"
+          strokeWidth={2}
           pointerEvents="none"
         />
       )}
@@ -166,7 +168,7 @@ export function PlayCourt({ state, display, heatmap, selected, recoveryPos, show
       {positions && <PositionBands v={v} active={positions.active} />}
       {guides && (movable || posReveal || recReveal) && <DistanceGuides v={v} />}
       {servePending && (
-        <AngleLabel x={sx((box.minX + box.maxX) / 2)} y={youServe ? sy(box.minY) - 8 : sy(box.maxY) + 14} color="#fde68a" size={9.5} text={youServe ? `serve into their ${state.side} court` : `serve to your ${state.side} court`} />
+        <AngleLabel x={sx((box.minX + box.maxX) / 2)} y={youServe ? sy(box.minY) - 8 : sy(box.maxY) + 14} color="#fde68a" size={11} text={youServe ? `serve into their ${state.side} court` : `serve to your ${state.side} court`} />
       )}
 
       {/* Shots this point: older ones faint, the last one bright with the ball travelling. */}

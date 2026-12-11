@@ -1,10 +1,21 @@
 /** Drill attempts in localStorage (accuracy tracker), with a subscribe API for React. */
 import { useSyncExternalStore } from 'react';
 import type { DrillAttempt } from '../../engine/drills/tracker';
+import { CATEGORY_ORDER } from '../../engine/drills/scenarios';
 
 const KEY = 'shotclearance.drills.v1';
 const MAX = 1500;
 let cache: DrillAttempt[] | null = null;
+
+const TRAINERS = ['positioning', 'placement', 'selection'];
+const GRADES = ['go', 'risky', 'avoid'];
+
+/** A stored attempt in the current shape, or false to skip it. */
+export function isAttempt(raw: unknown): raw is DrillAttempt {
+  if (!raw || typeof raw !== 'object') return false;
+  const a = raw as Record<string, unknown>;
+  return TRAINERS.includes(a.trainer as string) && GRADES.includes(a.grade as string) && (CATEGORY_ORDER as string[]).includes(a.category as string) && typeof a.scenario === 'string' && typeof a.at === 'string';
+}
 const listeners = new Set<() => void>();
 
 function read(): DrillAttempt[] {
@@ -12,7 +23,8 @@ function read(): DrillAttempt[] {
   try {
     const raw = localStorage.getItem(KEY);
     const parsed = raw ? (JSON.parse(raw) as unknown) : [];
-    cache = Array.isArray(parsed) ? (parsed as DrillAttempt[]) : [];
+    // Skip attempts an older version (or a hand edit) left in another shape.
+    cache = Array.isArray(parsed) ? parsed.filter(isAttempt) : [];
   } catch {
     cache = [];
   }

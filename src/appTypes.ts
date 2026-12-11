@@ -24,6 +24,10 @@ export const DEFAULT_PLAYERS: Record<CourtFormat, Players> = {
   },
 };
 
-export type AppView = 'sandbox' | 'positioning' | 'placement' | 'selection' | 'play' | 'log';
-export const APP_VIEWS: AppView[] = ['sandbox', 'positioning', 'placement', 'selection', 'play', 'log'];
+/** Tabs: Today (home), Explore (sandbox), Train, Match (play) and Progress (log). */
+export type AppView = 'today' | 'sandbox' | 'train' | 'play' | 'log';
+export const APP_VIEWS: AppView[] = ['today', 'sandbox', 'train', 'play', 'log'];
+/** Train skills: the live trainers plus pattern drills. */
+export type TrainSkill = 'place' | 'choice' | 'patterns';
+export const TRAIN_SKILLS: TrainSkill[] = ['place', 'choice', 'patterns'];
 export type Detail = 'coach' | 'analyst';

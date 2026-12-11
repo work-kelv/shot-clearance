@@ -13,24 +13,25 @@ interface Props {
   onDetail: (d: Detail) => void;
   display: DisplaySettings;
   onDisplay: (p: Partial<DisplaySettings>) => void;
+  /** Reopen the three-step guide. */
+  onHowTo: () => void;
 }
 
 const TABS = [
-  ['sandbox', 'Sandbox', 'Sandbox'],
-  ['placement', 'Position & Placement', 'Pos & Place'],
-  ['selection', 'Shot Selection', 'Shots'],
-  ['play', 'Tactical Rally', 'Rally'],
-  ['log', 'Session Log', 'Log'],
+  ['today', 'Today', 'Today'],
+  ['sandbox', 'Explore', 'Explore'],
+  ['train', 'Train', 'Train'],
+  ['play', 'Match', 'Match'],
+  ['log', 'Progress', 'Progress'],
 ] as const satisfies readonly (readonly [AppView, string, string])[];
 
 /** Tab icons for the phone tab bar (24-unit boxes, stroked). */
 const ICON: Record<AppView, string> = {
+  today: 'M3 11l9-7 9 7M5 9.5V20h14V9.5M10 20v-5h4v5',
   sandbox: 'M4 3h16v18H4zM4 12h16M8 7.5h8M9 16.5h6',
-  positioning: 'M12 21s-6-5.6-6-10.5a6 6 0 0 1 12 0C18 15.4 12 21 12 21zM12 8.2v4.6M9.7 10.5h4.6',
-  placement: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zM12 11.2v1.6',
-  selection: 'M3.5 6.5l7-2.5 2.8 13-7 2.5zM13.6 4.2l6.9 2.3-3.9 12.6',
+  train: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zM12 11.2v1.6',
   play: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM5.6 5.6c3.2 3 3.2 9.8 0 12.8M18.4 5.6c-3.2 3-3.2 9.8 0 12.8',
-  log: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
+  log: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
 };
 
 /** Phone navigation: a fixed tab bar along the bottom, in thumb reach. */
@@ -68,7 +69,7 @@ export function MobileNav({ view, onView }: { view: AppView; onView: (v: AppView
   );
 }
 
-export function Header({ theme, onTheme, view, onView, detail, onDetail, display, onDisplay }: Props) {
+export function Header({ theme, onTheme, view, onView, detail, onDetail, display, onDisplay, onHowTo }: Props) {
   return (
     <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-white/10 px-3 py-2 pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-5 sm:py-2.5">
       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-4 gap-y-2">
@@ -113,6 +114,15 @@ export function Header({ theme, onTheme, view, onView, detail, onDetail, display
             ))}
           </div>
         )}
+        <button
+          type="button"
+          onClick={onHowTo}
+          aria-label="How a point works"
+          title="How a point works"
+          className="inline-flex size-9 items-center justify-center rounded-lg border border-white/15 text-sm font-semibold text-slate-200 hover:bg-white/10 lg:size-8"
+        >
+          ?
+        </button>
         <ThemeMenu theme={theme} onTheme={onTheme} />
         <DisplayMenu display={display} onDisplay={onDisplay} />
       </div>

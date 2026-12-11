@@ -86,3 +86,15 @@ export function pressureLabel(s: MatchScore): { who: Who; label: string } | null
   }
   return null;
 }
+
+/**
+ * How a big point should change your risk: facing one, take the Safe lens (height, depth, margin)
+ * and make them play; holding one, stick to your pattern and attack only a short ball.
+ */
+export function pressureTip(s: MatchScore): { who: Who; label: string; tip: string; lens: 'high-percentage' | null } | null {
+  const p = pressureLabel(s);
+  if (!p) return null;
+  return p.who === 'opp'
+    ? { ...p, tip: `${p.label} against you: play Safe. High over the net, deep, a metre inside the lines; make them hit one more ball.`, lens: 'high-percentage' }
+    : { ...p, tip: `${p.label} for you: stay with your pattern. Attack only a short ball; a deep neutral ball is fine.`, lens: null };
+}

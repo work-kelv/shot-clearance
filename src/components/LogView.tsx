@@ -1,11 +1,22 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import type { AppView } from '../appTypes';
+import { categoryStats, TRAINER_LABEL, type TrainerId } from '../engine/drills/tracker';
+import { planToMarkdown, practicePlan } from '../engine/practicePlan';
 import { MANUAL_TAGS, TAGS, focusCues, sessionStats, tagCounts, toMarkdown, type TagId } from '../engine/rally/sessionLog';
+import { drillLog, useDrillLog } from './drills/drillStore';
+import { Tracker } from './drills/DrillsView';
 import { download, sessionLog, useSessionLog } from './sessionStore';
 import { Section } from './ui';
 
-/** Session reflection log: focus cues for your next hit, your habits, and notes. */
-export function LogView() {
+const TRAINERS: TrainerId[] = ['positioning', 'placement', 'selection'];
+
+/** Progress: focus cues, the on-court practice plan, accuracy per trainer, your habits, and notes. */
+export function LogView({ onView }: { onView?: (v: AppView) => void }) {
   const entries = useSessionLog();
+  const drills = useDrillLog();
+  const areas = useMemo(() => Object.fromEntries(TRAINERS.map((t) => [t, categoryStats(drills, t)])) as Record<TrainerId, ReturnType<typeof categoryStats>>, [drills]);
+  const plan = useMemo(() => practicePlan(entries, areas), [entries, areas]);
+  const [copied, setCopied] = useState(false);
   const stats = sessionStats(entries);
   const cues = focusCues(entries);
   const counts = tagCounts(entries);
@@ -41,7 +52,14 @@ export function LogView() {
                 ))}
               </ol>
             ) : (
-              <p className="text-sm text-slate-400">Play some points in Tactical Rally (or add notes) and your top habits to fix will appear here.</p>
+              <div className="text-sm text-slate-400">
+                <p>Play some points in Match (or add notes) and your top habits to fix will appear here.</p>
+                {onView && (
+                  <button type="button" onClick={() => onView('play')} className="mt-2 rounded-lg bg-lime-300 px-3 py-1.5 text-sm font-semibold text-[var(--on-accent,#0b1411)]">
+                    Play a point ▸
+                  </button>
+                )}
+              </div>
             )}
           </Section>
 
@@ -132,6 +150,64 @@ export function LogView() {
 
       <section className="min-w-0 min-h-0 overflow-y-auto rounded-xl border border-white/10 bg-white/[0.03] p-4">
         <div className="flex flex-col gap-5">
+          <Section
+            title={`Practice plan for court · about ${plan.minutes} min`}
+            aside={
+              <span className="flex gap-2">
+                <button
+                  type="button"
+                  className="text-[11px] text-lime-200 hover:underline"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(planToMarkdown(plan)).then(() => setCopied(true), () => setCopied(false));
+                    window.setTimeout(() => setCopied(false), 1500);
+                  }}
+                >
+                  {copied ? 'Copied' : 'Copy'}
+                </button>
+                <button type="button" className="text-[11px] text-lime-200 hover:underline" onClick={() => download(`practice-plan-${stamp}.md`, planToMarkdown(plan), 'text/markdown')}>
+                  Download
+                </button>
+              </span>
+            }
+          >
+            {plan.generic && <p className="mb-2 text-xs text-slate-400">A general plan for now: it picks drills for your habits and weakest trainer areas once you've played some points and drills.</p>}
+            <ol className="grid gap-2 md:grid-cols-2">
+              {plan.drills.map((d, i) => (
+                <li key={d.id} className="rounded-lg border border-white/10 bg-black/20 p-2.5 text-xs text-slate-300">
+                  <div className="text-sm font-semibold text-white">
+                    {i + 1}. {d.name} <span className="text-xs font-normal text-slate-500">· {d.minutes} min</span>
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-lime-200/80">{d.why}</div>
+                  <div className="mt-1"><b className="text-slate-200">Setup:</b> {d.setup}</div>
+                  <div><b className="text-slate-200">Reps:</b> {d.reps}</div>
+                  <div><b className="text-slate-200">Cue:</b> {d.cue}</div>
+                </li>
+              ))}
+            </ol>
+          </Section>
+
+          <Section title="Trainer accuracy (Go = 1, Risky = ½, last 12 per area)">
+            <div className="grid gap-4 md:grid-cols-3">
+              {TRAINERS.map((t) => (
+                <div key={t}>
+                  <div className="mb-1.5 flex items-center justify-between text-xs font-semibold text-slate-300">
+                    {TRAINER_LABEL[t]}
+                    {drills.some((a) => a.trainer === t) && (
+                      <button
+                        type="button"
+                        className="text-[11px] font-normal text-slate-500 hover:text-slate-300"
+                        onClick={() => window.confirm(`Clear your ${TRAINER_LABEL[t]} accuracy history?`) && drillLog.clear(t)}
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                  <Tracker stats={areas[t]} />
+                </div>
+              ))}
+            </div>
+          </Section>
+
           <Section title="Habits (last 40 points and notes)">
             {mistakes.length || strengths.length ? (
               <div className="grid gap-4 md:grid-cols-2">
@@ -183,7 +259,7 @@ export function LogView() {
                 </li>
               ))}
             </ol>
-            {!entries.length && <p className="text-sm text-slate-400">Every point you finish in Tactical Rally is logged here automatically.</p>}
+            {!entries.length && <p className="text-sm text-slate-400">Every point you finish in Match is logged here automatically.</p>}
           </Section>
         </div>
       </section>

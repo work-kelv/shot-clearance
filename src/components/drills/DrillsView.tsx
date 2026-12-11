@@ -45,6 +45,9 @@ import { CompactPickers, GamePlan, PersonaSection, ZoneGridSection, useZoneGrid 
 import { drillLog, useDrillLog } from './drillStore';
 import { PlayView, type GameControl } from '../rally/PlayView';
 import { ARCHETYPES, type Archetype } from '../../engine/rally/archetypes';
+import { PATTERNS, PATTERN_ORDER, type PatternId } from '../../engine/drills/patterns';
+import { ZONE_GRIDS } from '../../engine/drills/zones';
+import { bool, oneOf, usePersistentState } from '../persist';
 
 interface Props {
   trainer: TrainerId;
@@ -63,38 +66,31 @@ const LIVE_INTRO: Record<TrainerId, string> = {
   selection: 'A live rally: the engine moves you and aims for you. For every ball, choose the kind of shot.',
 };
 
-/** Each trainer runs as a live rally (one decision trained) or as hand-made scenario drills. */
-export function DrillsView(props: Props) {
-  const { trainer } = props;
-  const [live, setLive] = useState(true);
+const CONTROL_LABEL: Record<GameControl, string> = { both: 'You move + aim', position: 'You move', target: 'You aim' };
+
+/**
+ * Each trainer runs as a live rally (one decision trained) or as hand-made scenario drills.
+ * `patterns`: the Patterns skill, a live rally where every shot is checked against a pattern.
+ */
+export function DrillsView(props: Props & { patterns?: boolean }) {
+  const { trainer, patterns = false } = props;
+  const scope = patterns ? 'patterns' : trainer;
+  const [live, setLive] = usePersistentState(`train.${scope}.live`, true, bool);
   const [grid, setGrid] = useZoneGrid();
-  const [control, setControl] = useState<GameControl>('both');
+  const [control, setControl] = usePersistentState<GameControl>(`train.${scope}.control`, 'both', oneOf(['both', 'position', 'target'] as const));
+  const [pattern, setPattern] = usePersistentState<PatternId>('train.pattern', 'cross-then-line', oneOf(PATTERN_ORDER));
+  const [clock, setClock] = usePersistentState<0 | 2 | 3>(`train.${scope}.clock`, 0, oneOf([0, 2, 3] as const));
   const isGame = trainer === 'positioning' || trainer === 'placement';
-  // One Position & placement tab: its scenario drills come in both kinds.
+  const ctl: GameControl = patterns ? 'both' : control;
+  // One Position & placement skill: its scenario drills come in both kinds.
   const [drillKind, setDrillKind] = useState<'placement' | 'positioning'>('placement');
-  const log = useDrillLog();
-  const stats = useMemo(() => categoryStats(log, trainer), [log, trainer]);
-  const posStats = useMemo(() => categoryStats(log, 'positioning'), [log]);
-  const placeStats = useMemo(() => categoryStats(log, 'placement'), [log]);
-  const resetFor = (t: TrainerId) =>
-    log.some((a) => a.trainer === t) ? (
-      <button
-        type="button"
-        className="-my-2 px-2 py-2 text-[11px] text-slate-500 hover:text-slate-300 lg:my-0 lg:p-0"
-        onClick={() => {
-          if (window.confirm(`Clear your ${TRAINER_LABEL[t]} accuracy history?`)) drillLog.clear(t);
-        }}
-      >
-        Reset
-      </button>
-    ) : undefined;
   const modeSwitch = (
     <Segmented
       size="md"
       value={live ? 'live' : 'scenario'}
       options={[
         { id: 'live', label: 'Live rally' },
-        { id: 'scenario', label: 'Scenario drills' },
+        { id: 'scenario', label: 'Drills' },
       ]}
       onChange={(v) => setLive(v === 'live')}
     />
@@ -103,11 +99,11 @@ export function DrillsView(props: Props) {
     <CompactPickers
       archetype={props.archetype}
       onArchetype={props.onArchetype}
-      grid={isGame && (live ? control !== 'position' : trainer === 'placement') ? grid : undefined}
-      onGrid={isGame && (live ? control !== 'position' : trainer === 'placement') ? setGrid : undefined}
+      grid={isGame && trainer === 'placement' ? grid : undefined}
+      onGrid={isGame && trainer === 'placement' ? setGrid : undefined}
     />
   );
-  if (!live) {
+  if (!live && !patterns) {
     if (!isGame) return <ScenarioDrills {...props} modeSwitch={modeSwitch} grid={grid} onGrid={setGrid} pickers={null} />;
     const kindSwitch = (
       <div className="flex flex-col gap-2">
@@ -124,6 +120,7 @@ export function DrillsView(props: Props) {
     );
     return <ScenarioDrills key={drillKind} {...props} trainer={drillKind} modeSwitch={kindSwitch} grid={grid} onGrid={setGrid} pickers={drillKind === 'placement' ? pickers : null} />;
   }
+  const quick = isGame && ctl === 'both';
   return (
     <PlayView
       profiles={props.profiles}
@@ -132,59 +129,81 @@ export function DrillsView(props: Props) {
       archetype={props.archetype}
       onArchetype={props.onArchetype}
       trainer={trainer}
+      scope={scope}
       zoneGrid={grid}
-      control={isGame ? control : undefined}
-      mobileTop={
-        <div className="flex flex-col gap-2">
-          {modeSwitch}
-          {pickers}
-        </div>
-      }
+      control={isGame ? ctl : undefined}
+      pattern={patterns ? pattern : null}
+      shotClock={quick && clock ? clock : null}
+      barLead={patterns ? undefined : <div className="w-44">{modeSwitch}</div>}
+      summaryExtra={[
+        ...(patterns ? [<span key="p" className="text-violet-200">{PATTERNS[pattern].label}</span>] : isGame ? [CONTROL_LABEL[ctl]] : []),
+        ...(isGame && ctl !== 'position' ? [ZONE_GRIDS[grid].name] : []),
+        ...(quick && clock ? [`${clock} s clock`] : []),
+      ]}
       setupTop={
         <>
-          <Section title={isGame ? 'Position & placement' : `${TRAINER_LABEL[trainer]} trainer`}>
-            <div className="hidden lg:block">{modeSwitch}</div>
-            <p className="mt-2 text-xs leading-snug text-slate-300">{LIVE_INTRO[trainer]}</p>
-            {isGame && (
-              <div className="mt-2.5">
-                <Segmented
-                  label="You control"
-                  value={control}
-                  options={[
-                    { id: 'both', label: 'Both' },
-                    { id: 'position', label: 'Position' },
-                    { id: 'target', label: 'Target' },
-                  ]}
-                  onChange={setControl}
-                />
-                <p className="mt-1.5 text-[11px] leading-snug text-slate-500">
-                  {control === 'both'
-                    ? 'You move, aim and recover. Positioning grades count toward Positioning, zone grades toward Placement.'
-                    : control === 'position'
-                      ? 'The engine hits for you; you only choose where to meet each ball and where to recover.'
-                      : 'The engine moves you; you only choose the zone.'}
-                </p>
+          {patterns ? (
+            <Section title="Pattern">
+              <div role="radiogroup" aria-label="Pattern" className="flex flex-col gap-1.5">
+                {PATTERN_ORDER.map((id) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={pattern === id}
+                    onClick={() => setPattern(id)}
+                    className={`rounded-lg border p-2.5 text-left ${pattern === id ? 'border-violet-300/70 bg-violet-300/10' : 'border-white/15 hover:bg-white/5'}`}
+                  >
+                    <div className="text-sm font-semibold text-white">{PATTERNS[id].label}</div>
+                    <div className="mt-0.5 text-[11px] leading-snug text-slate-400">{PATTERNS[id].blurb}</div>
+                  </button>
+                ))}
               </div>
-            )}
-          </Section>
-          <PersonaSection archetype={props.archetype} onArchetype={props.onArchetype} note="Their style changes the balls they hit, where they stand and which of your shots hurt them. Applies from the next point." />
-          {isGame && control !== 'position' && <ZoneGridSection grid={grid} onGrid={setGrid} />}
-          {isGame ? (
-            <>
-              <Section title="Positioning accuracy" aside={resetFor('positioning')}>
-                <Tracker stats={posStats} />
-              </Section>
-              <Section title="Placement accuracy" aside={resetFor('placement')}>
-                <Tracker stats={placeStats} />
-                <p className="mt-2 text-[11px] leading-snug text-slate-500">Live and scenario attempts both count. Go = 1 point, Risky = ½, over your last 12 tries per area.</p>
-              </Section>
-            </>
+              <p className="mt-2 text-[11px] leading-snug text-slate-500">Move, then tap a zone as usual. Every shot is checked against the pattern; the card shows the next shot it wants.</p>
+            </Section>
           ) : (
-            <Section title="Your accuracy" aside={resetFor(trainer)}>
-              <Tracker stats={stats} />
-              <p className="mt-2 text-[11px] leading-snug text-slate-500">Live and scenario attempts both count. Go = 1 point, Risky = ½, over your last 12 tries per area.</p>
+            <Section title={isGame ? 'Position & placement' : `${TRAINER_LABEL[trainer]} trainer`}>
+              <p className="text-xs leading-snug text-slate-300">{LIVE_INTRO[trainer]}</p>
+              {isGame && (
+                <div className="mt-2.5">
+                  <Segmented
+                    label="You control"
+                    value={control}
+                    options={[
+                      { id: 'both', label: 'Both' },
+                      { id: 'position', label: 'Position' },
+                      { id: 'target', label: 'Target' },
+                    ]}
+                    onChange={setControl}
+                  />
+                  <p className="mt-1.5 text-[11px] leading-snug text-slate-500">
+                    {control === 'both'
+                      ? 'You move, aim and recover. Positioning grades count toward Positioning, zone grades toward Placement.'
+                      : control === 'position'
+                        ? 'The engine hits for you; you only choose where to meet each ball and where to recover.'
+                        : 'The engine moves you; you only choose the zone.'}
+                  </p>
+                </div>
+              )}
             </Section>
           )}
+          {quick && (
+            <Section title="Shot clock">
+              <Segmented
+                value={String(clock) as '0' | '2' | '3'}
+                options={[
+                  { id: '0', label: 'Off' },
+                  { id: '3', label: '3 s' },
+                  { id: '2', label: '2 s' },
+                ]}
+                onChange={(v) => setClock(Number(v) as 0 | 2 | 3)}
+              />
+              <p className="mt-1.5 text-[11px] leading-snug text-slate-500">Real decisions take about a second. With the clock on, meet the ball and tap a target before it runs out, or the ball gets past you.</p>
+            </Section>
+          )}
+          <PersonaSection archetype={props.archetype} onArchetype={props.onArchetype} note="Their style changes the balls they hit, where they stand and which of your shots hurt them. Applies from the next point." />
+          {isGame && ctl !== 'position' && <ZoneGridSection grid={grid} onGrid={setGrid} />}
+          <p className="text-[11px] text-slate-500">Your accuracy for every trainer is in Progress.</p>
         </>
       }
     />
@@ -786,7 +805,7 @@ function AnalystDetails({ outcome: o, scenario: s }: { outcome: Outcome; scenari
 }
 
 // ── Small pieces ─────────────────────────────────────────────────────────────
-function Tracker({ stats }: { stats: ReturnType<typeof categoryStats> }) {
+export function Tracker({ stats }: { stats: ReturnType<typeof categoryStats> }) {
   return (
     <ul className="flex flex-col gap-2">
       {stats.map((st) => (

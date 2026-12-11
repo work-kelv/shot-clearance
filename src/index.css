@@ -18,3 +18,13 @@ body,
 input[type="checkbox"] {
   accent-color: #38bdf8;
 }
+
+/* Quick play shot clock: the bar empties over the clock time. */
+@keyframes shot-clock {
+  from {
+    width: 100%;
+  }
+  to {
+    width: 0%;
+  }
+}

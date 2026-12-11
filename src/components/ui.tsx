@@ -198,3 +198,56 @@ export function StatTile({ label, value, sub }: { label: string; value: ReactNod
 }
 
 export const pct0 = (p: number) => `${Math.round(p * 100)}%`;
+
+/**
+ * Settings sheet: a drawer on the right (desktop) or a sheet from the bottom (phones). Closes on the
+ * backdrop, the Done button or Escape. Children stay mounted while closed, so their state survives.
+ */
+export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+  return createPortal(
+    <div className={open ? 'fixed inset-0 z-50' : 'hidden'} role="dialog" aria-modal="true" aria-label={title}>
+      <button type="button" aria-label="Close settings" className="absolute inset-0 bg-black/55" onClick={onClose} />
+      <div className="absolute inset-x-0 bottom-0 flex max-h-[85svh] flex-col rounded-t-2xl border border-white/15 bg-[var(--panel-bg,#0f1c18)] shadow-2xl lg:inset-y-0 lg:left-auto lg:right-0 lg:max-h-none lg:w-[380px] lg:rounded-none lg:rounded-l-2xl">
+        <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+          <h2 className="text-sm font-semibold text-white">{title}</h2>
+          <button type="button" onClick={onClose} className="rounded-lg bg-lime-300 px-3 py-1.5 text-sm font-semibold text-[var(--on-accent,#0b1411)]">
+            Done
+          </button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">{children}</div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/** One line above the court: what you're playing, and a button to change it. */
+export function SummaryBar({ lead, items, onSetup }: { lead?: ReactNode; items: ReactNode[]; onSetup: () => void }) {
+  return (
+    <div className="flex w-full flex-wrap items-center gap-2">
+      {lead && <div className="min-w-0 shrink-0">{lead}</div>}
+      <button
+        type="button"
+        onClick={onSetup}
+        className="flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-lg border border-white/15 bg-black/25 px-3 py-1.5 text-left text-sm text-slate-200 hover:bg-white/10 lg:min-h-9"
+        aria-label="Change setup"
+      >
+        <span className="min-w-0 flex-1 truncate">
+          {items.map((it, i) => (
+            <span key={i}>
+              {i > 0 && <span className="px-1.5 text-slate-500">·</span>}
+              {it}
+            </span>
+          ))}
+        </span>
+        <span className="shrink-0 rounded-md bg-white/10 px-2 py-0.5 text-xs font-semibold text-white">⚙ Setup</span>
+      </button>
+    </div>
+  );
+}

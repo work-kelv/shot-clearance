@@ -1,11 +1,13 @@
 /** Post-point replay: step through your decisions with what each one cost and why. */
 import { TAG_LABEL, reviewSummary, type ReviewSeverity, type ReviewStep } from '../../engine/rally/review';
 import { pct0 } from '../ui';
+import { StatusBadge } from '../StatusBadge';
 
-const SEV: Record<ReviewSeverity, { label: string; dot: string; pill: string }> = {
-  good: { label: 'Good', dot: 'bg-emerald-400', pill: 'bg-emerald-500 text-white' },
-  minor: { label: 'Small mistake', dot: 'bg-amber-400', pill: 'bg-amber-400 text-[#0b1411]' },
-  costly: { label: 'Costly', dot: 'bg-rose-500', pill: 'bg-rose-500 text-white' },
+// One grade scale across the app: Go / Risky / Avoid, with the same colours.
+const SEV: Record<ReviewSeverity, { status: 'cleared' | 'caution' | 'denied'; dot: string }> = {
+  good: { status: 'cleared', dot: 'bg-[#0aac23]' },
+  minor: { status: 'caution', dot: 'bg-[#fbb315]' },
+  costly: { status: 'denied', dot: 'bg-[#dc3c3d]' },
 };
 const KIND: Record<ReviewStep['kind'], string> = { meet: 'Meeting the ball', shot: 'Target', recover: 'Recovery' };
 
@@ -33,7 +35,7 @@ export function PointReview({
         <span>
           Point review · {index + 1}/{steps.length} · {KIND[st.kind]}
         </span>
-        <span className={`rounded-full px-2 py-0.5 normal-case tracking-normal ${sev.pill}`}>{sev.label}</span>
+        <StatusBadge status={sev.status} />
       </div>
       <div>
         <h2 className="flex flex-wrap items-center gap-2 text-base font-semibold text-white">
