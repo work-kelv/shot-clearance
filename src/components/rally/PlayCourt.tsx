@@ -7,8 +7,9 @@ import { SERVE_FULL_MARGIN_M, farServiceBox, serviceBox } from '../../engine/ral
 import { forehandSideSign } from '../../engine/shotModels';
 import { AngleLabel, CourtLinesAndNet, arcLabelPos, arcPath, screenDir, CourtSurface, HeatmapImage, PlayerMarker, S, fs, useTextScale, useTouchDragGuard, capture, makeView, pointerToWorld, useHeatmapImage, type View } from '../courtDraw';
 import type { DisplaySettings } from '../heatmapColors';
-import { zoneAt, type ZoneGridId, type ZoneId, type ZoneRating } from '../../engine/drills/zones';
-import { DistanceGuides, DistanceTag, ServeLanes, SpotReadout, ZoneGrid } from '../courtAids';
+import { DEFAULT_ZONE_GRID, zoneAt, type ZoneGridId, type ZoneId, type ZoneRating } from '../../engine/drills/zones';
+import { DistanceGuides, DistanceTag, PositionBands, ServeLanes, SpotReadout, ZoneGrid } from '../courtAids';
+import type { TacticalPosition } from '../../engine/drills/tactics';
 
 interface Props {
   state: RallyState;
@@ -35,15 +36,21 @@ interface Props {
   recReveal?: { chosen: Vec2; recommended: Vec2; from: Vec2 } | null;
   onPickCell: (id: string) => void;
   onMoveYou: (p: Vec2) => void;
-  /** Placement trainer: aim at one of 9 zones (and, after the shot, each zone's rating). */
+  /** Placement trainer: aim at a target zone (and, after the shot, each zone's rating). */
   zones?: { grid: ZoneGridId; picked: ZoneId | null; ratings: ZoneRating[] | null } | null;
   onPickZone?: (z: ZoneId) => void;
+  /** Quick play: a zone tapped while positioning meets the ball where you stand and hits it there. */
+  onMeetAndHit?: (z: ZoneId) => void;
+  /** Quick play: letting go of YOU while recovering confirms the spot. */
+  onRecoverDrop?: (p: Vec2) => void;
   /** Positioning trainer: metre guides and a live readout of where you stand. */
   guides?: boolean;
   /** Second line per far-half zone (review: ⚡ chance to end the point). */
   zoneNotes?: Record<string, string>;
   /** Zone game: the zone on your half their ball was aimed at. */
   theirZones?: { grid: ZoneGridId; picked: ZoneId | null } | null;
+  /** Zone game: the tactical positions on your half, with the one you're in highlighted. */
+  positions?: { active: TacticalPosition | null } | null;
 }
 
 const YOU_COLOUR = '#bef264';
@@ -53,7 +60,7 @@ export const LENS_LETTER: Record<HeatmapMode, string> = { 'high-percentage': 'S'
 const LENS_COLOUR: Record<HeatmapMode, string> = { 'high-percentage': '#7dd3fc', 'expected-value': '#f5f5f4', aggressive: '#fda4af' };
 export const STAGE_LABEL: Record<PathStage, string> = { air: 'volley', rising: 'on the rise', peak: 'at the top', falling: 'dropping' };
 
-export function PlayCourt({ state, display, heatmap, selected, recoveryPos, showRecoveryHint, preview, positionHint, review, aim, aimInfo, onAim, posReveal, recReveal, onPickCell, onMoveYou, zones, onPickZone, guides = false, zoneNotes, theirZones }: Props) {
+export function PlayCourt({ state, display, heatmap, selected, recoveryPos, showRecoveryHint, preview, positionHint, review, aim, aimInfo, onAim, posReveal, recReveal, onPickCell, onMoveYou, zones, onPickZone, onMeetAndHit, onRecoverDrop, guides = false, zoneNotes, theirZones, positions }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [dragging, setDragging] = useState(false);
   const v = useMemo(() => makeView(display.zoomCourt), [display.zoomCourt]);
@@ -64,13 +71,20 @@ export function PlayCourt({ state, display, heatmap, selected, recoveryPos, show
   const { phase } = state;
   const movable = phase === 'ready' || phase === 'recover' || phase === 'position';
 
-  const place = (p: Vec2) => onMoveYou(phase === 'recover' ? clampRecovery(state, p) : clampToBounds(p, 'hitter'));
+  const lastPlaced = useRef<Vec2 | null>(null);
+  const held = useRef(false);
+  const place = (p: Vec2) => {
+    const q = phase === 'recover' ? clampRecovery(state, p) : clampToBounds(p, 'hitter');
+    lastPlaced.current = q;
+    onMoveYou(q);
+  };
 
   const onDown = (e: PointerEvent<SVGSVGElement>) => {
     const p = pointerToWorld(svgRef.current, v, e.clientX, e.clientY);
     if (!p) return;
     if (movable && p.y < 0.5) {
       place(p);
+      held.current = true;
       setDragging(true);
       capture(svgRef.current, e.pointerId);
       return;
@@ -79,8 +93,13 @@ export function PlayCourt({ state, display, heatmap, selected, recoveryPos, show
       onAim(p);
       return;
     }
+    if (phase === 'position' && p.y > 0 && onMeetAndHit) {
+      const z = zoneAt(p, zones?.grid ?? DEFAULT_ZONE_GRID);
+      if (z) onMeetAndHit(z.id);
+      return;
+    }
     if (phase === 'decide' && p.y > 0 && onPickZone) {
-      const z = zoneAt(p, zones?.grid ?? 'big');
+      const z = zoneAt(p, zones?.grid ?? DEFAULT_ZONE_GRID);
       if (z) onPickZone(z.id);
       return;
     }
@@ -96,6 +115,8 @@ export function PlayCourt({ state, display, heatmap, selected, recoveryPos, show
   };
   const onUp = (e: PointerEvent<SVGSVGElement>) => {
     if (svgRef.current?.hasPointerCapture(e.pointerId)) svgRef.current.releasePointerCapture(e.pointerId);
+    if (held.current && phase === 'recover' && onRecoverDrop && lastPlaced.current) onRecoverDrop(lastPlaced.current);
+    held.current = false;
     setDragging(false);
   };
 
@@ -142,6 +163,7 @@ export function PlayCourt({ state, display, heatmap, selected, recoveryPos, show
       {servePending && <ServeLanes v={v} side={state.side} far={youServe} margin={youServe ? SERVE_FULL_MARGIN_M : 0} />}
       {zones && <ZoneGrid v={v} grid={zones.grid} picked={zones.picked} ratings={zones.ratings} notes={zoneNotes} />}
       {theirZones && <ZoneGrid v={v} grid={theirZones.grid} picked={theirZones.picked} half="near" faint />}
+      {positions && <PositionBands v={v} active={positions.active} />}
       {guides && (movable || posReveal || recReveal) && <DistanceGuides v={v} />}
       {servePending && (
         <AngleLabel x={sx((box.minX + box.maxX) / 2)} y={youServe ? sy(box.minY) - 8 : sy(box.maxY) + 14} color="#fde68a" size={9.5} text={youServe ? `serve into their ${state.side} court` : `serve to your ${state.side} court`} />

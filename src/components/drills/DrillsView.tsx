@@ -59,7 +59,7 @@ const LIVE_INTRO: Record<TrainerId, string> = {
   positioning:
     'Position & placement game: watch their ball (bounce, rise, top, drop), move to meet it, aim at a zone, then recover. Play until someone wins the point, then replay it to see each mistake.',
   placement:
-    'Position & placement game: watch their ball (bounce, rise, top, drop), move to meet it, aim at a zone, then recover. Play until someone wins the point, then replay it to see each mistake.',
+    'Watch their ball (bounce, rise, top, drop) and move to meet it, then tap a target zone to hit. Recover and play until someone wins the point; Review replays each decision.',
   selection: 'A live rally: the engine moves you and aims for you. For every ball, choose the kind of shot.',
 };
 
@@ -70,8 +70,24 @@ export function DrillsView(props: Props) {
   const [grid, setGrid] = useZoneGrid();
   const [control, setControl] = useState<GameControl>('both');
   const isGame = trainer === 'positioning' || trainer === 'placement';
+  // One Position & placement tab: its scenario drills come in both kinds.
+  const [drillKind, setDrillKind] = useState<'placement' | 'positioning'>('placement');
   const log = useDrillLog();
   const stats = useMemo(() => categoryStats(log, trainer), [log, trainer]);
+  const posStats = useMemo(() => categoryStats(log, 'positioning'), [log]);
+  const placeStats = useMemo(() => categoryStats(log, 'placement'), [log]);
+  const resetFor = (t: TrainerId) =>
+    log.some((a) => a.trainer === t) ? (
+      <button
+        type="button"
+        className="-my-2 px-2 py-2 text-[11px] text-slate-500 hover:text-slate-300 lg:my-0 lg:p-0"
+        onClick={() => {
+          if (window.confirm(`Clear your ${TRAINER_LABEL[t]} accuracy history?`)) drillLog.clear(t);
+        }}
+      >
+        Reset
+      </button>
+    ) : undefined;
   const modeSwitch = (
     <Segmented
       size="md"
@@ -91,7 +107,23 @@ export function DrillsView(props: Props) {
       onGrid={isGame && (live ? control !== 'position' : trainer === 'placement') ? setGrid : undefined}
     />
   );
-  if (!live) return <ScenarioDrills {...props} modeSwitch={modeSwitch} grid={grid} onGrid={setGrid} pickers={trainer === 'placement' ? pickers : null} />;
+  if (!live) {
+    if (!isGame) return <ScenarioDrills {...props} modeSwitch={modeSwitch} grid={grid} onGrid={setGrid} pickers={null} />;
+    const kindSwitch = (
+      <div className="flex flex-col gap-2">
+        {modeSwitch}
+        <Segmented
+          value={drillKind}
+          options={[
+            { id: 'placement', label: 'Placement drills' },
+            { id: 'positioning', label: 'Positioning drills' },
+          ]}
+          onChange={setDrillKind}
+        />
+      </div>
+    );
+    return <ScenarioDrills key={drillKind} {...props} trainer={drillKind} modeSwitch={kindSwitch} grid={grid} onGrid={setGrid} pickers={drillKind === 'placement' ? pickers : null} />;
+  }
   return (
     <PlayView
       profiles={props.profiles}
@@ -110,7 +142,7 @@ export function DrillsView(props: Props) {
       }
       setupTop={
         <>
-          <Section title={`${TRAINER_LABEL[trainer]} trainer`}>
+          <Section title={isGame ? 'Position & placement' : `${TRAINER_LABEL[trainer]} trainer`}>
             <div className="hidden lg:block">{modeSwitch}</div>
             <p className="mt-2 text-xs leading-snug text-slate-300">{LIVE_INTRO[trainer]}</p>
             {isGame && (
@@ -137,25 +169,22 @@ export function DrillsView(props: Props) {
           </Section>
           <PersonaSection archetype={props.archetype} onArchetype={props.onArchetype} note="Their style changes the balls they hit, where they stand and which of your shots hurt them. Applies from the next point." />
           {isGame && control !== 'position' && <ZoneGridSection grid={grid} onGrid={setGrid} />}
-          <Section
-            title="Your accuracy"
-            aside={
-              log.some((a) => a.trainer === trainer) ? (
-                <button
-                  type="button"
-                  className="-my-2 px-2 py-2 text-[11px] text-slate-500 hover:text-slate-300 lg:my-0 lg:p-0"
-                  onClick={() => {
-                    if (window.confirm(`Clear your ${TRAINER_LABEL[trainer]} accuracy history?`)) drillLog.clear(trainer);
-                  }}
-                >
-                  Reset
-                </button>
-              ) : undefined
-            }
-          >
-            <Tracker stats={stats} />
-            <p className="mt-2 text-[11px] leading-snug text-slate-500">Live and scenario attempts both count. Go = 1 point, Risky = ½, over your last 12 tries per area.</p>
-          </Section>
+          {isGame ? (
+            <>
+              <Section title="Positioning accuracy" aside={resetFor('positioning')}>
+                <Tracker stats={posStats} />
+              </Section>
+              <Section title="Placement accuracy" aside={resetFor('placement')}>
+                <Tracker stats={placeStats} />
+                <p className="mt-2 text-[11px] leading-snug text-slate-500">Live and scenario attempts both count. Go = 1 point, Risky = ½, over your last 12 tries per area.</p>
+              </Section>
+            </>
+          ) : (
+            <Section title="Your accuracy" aside={resetFor(trainer)}>
+              <Tracker stats={stats} />
+              <p className="mt-2 text-[11px] leading-snug text-slate-500">Live and scenario attempts both count. Go = 1 point, Risky = ½, over your last 12 tries per area.</p>
+            </Section>
+          )}
         </>
       }
     />
@@ -732,7 +761,7 @@ function AnalystDetails({ outcome: o, scenario: s }: { outcome: Outcome; scenari
       ['Depth rule', a.depth.move],
     );
   } else if (o.kind === 'placement') {
-    rows.push(['Rating', `${o.r.rating}/100 in the ${LENS_LABEL[o.r.lens]} lens (zone mean, squared min–max over the 9 zones)`]);
+    rows.push(['Rating', `${o.r.rating}/100 in the ${LENS_LABEL[o.r.lens]} lens (zone mean, squared min–max over the ${o.r.zones.length} zones)`]);
     for (const z of o.r.zones)
       rows.push([zoneLabel(z.zone), `${z.rating}/100 · ${z.grade} · ${pct0(z.value.makeProb)} in · mean score ${z.value.score.toFixed(0)} (${LENS_LABEL[z.lens]})`]);
     const m = o.r.zone?.value.aim.metrics;

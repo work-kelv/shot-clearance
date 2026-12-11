@@ -13,6 +13,8 @@ import type { Archetype } from './engine/rally/archetypes';
 
 function initialView(): AppView {
   const v = new URLSearchParams(window.location.search).get('view');
+  // Positioning and Placement are one tab now.
+  if (v === 'positioning') return 'placement';
   return APP_VIEWS.find((x) => x === v) ?? 'sandbox';
 }
 
@@ -38,7 +40,7 @@ export default function App() {
       <div className={view === 'sandbox' ? 'contents' : 'hidden'}>
         <SandboxView profiles={profiles} onProfile={updateProfile} display={display} detail={detail} archetype={archetype} onArchetype={setArchetype} />
       </div>
-      {(['positioning', 'placement', 'selection'] as TrainerId[]).map((t) => (
+      {(['placement', 'selection'] as TrainerId[]).map((t) => (
         <div key={t} className={view === t ? 'contents' : 'hidden'}>
           <DrillsView trainer={t} profiles={profiles} onProfile={updateProfile} display={display} archetype={archetype} onArchetype={setArchetype} />
         </div>

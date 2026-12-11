@@ -5,7 +5,7 @@
  */
 import type { Vec2 } from '../courtGeometry';
 import { computeHeatmap, HEATMAP_MODES, type HeatmapMode, type HeatmapResult, type ScenarioInput } from '../heatmapCalculator';
-import { bestZone, rateZones, zoneAt, type ZoneGridId, type ZoneRating } from './zones';
+import { DEFAULT_ZONE_GRID, bestZone, rateZones, zoneAt, type ZoneGridId, type ZoneRating } from './zones';
 import { autoShot, type PlayerProfile, type ReceiverTraits, type ShotTypeId } from '../shotModels';
 import { CONTACT_HEIGHT, footworkOf, incomingBall, opponentAt, type DrillGrade, type DrillScenario } from './scenarios';
 
@@ -61,7 +61,7 @@ export interface PlacementResult {
 }
 
 /** Grade an aim point by the zone it falls in. */
-export function gradePlacement(maps: LensMaps, pick: Vec2, grid: ZoneGridId = 'big'): PlacementResult {
+export function gradePlacement(maps: LensMaps, pick: Vec2, grid: ZoneGridId = DEFAULT_ZONE_GRID): PlacementResult {
   const zones = rateZones(maps, grid);
   const best = bestZone(zones);
   const z = zoneAt(pick, grid);

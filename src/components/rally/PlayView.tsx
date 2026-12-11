@@ -42,8 +42,9 @@ import { gradeLive, gradeToDrill, intentShot, lensMapsFor, liveCategory, scenari
 import { gradePlacement, type PlacementResult } from '../../engine/drills/placement';
 import { INTENT_LABEL, INTENT_BLURB, cardsOf, type DrillCategory, type DrillGrade, type Intent } from '../../engine/drills/scenarios';
 import { difficultyAnchor } from '../../engine/drills/selection';
-import { nearZoneAt, zoneById, zoneLabel, zoneValues, zonesFor, type ZoneGridId, type ZoneId } from '../../engine/drills/zones';
+import { DEFAULT_ZONE_GRID, nearZoneAt, zoneById, zoneLabel, zoneValues, zonesFor, type ZoneGridId, type ZoneId } from '../../engine/drills/zones';
 import { GamePlan } from '../drills/TrainerSettings';
+import { positionAt, spotTag } from '../../engine/drills/tactics';
 import { reviewPoint } from '../../engine/rally/review';
 import { PointReview } from './PointReview';
 
@@ -93,7 +94,7 @@ export function PlayView({
   trainer,
   setupTop,
   mobileTop,
-  zoneGrid = 'medium',
+  zoneGrid = DEFAULT_ZONE_GRID,
   control,
 }: {
   profiles: Profiles;
@@ -141,9 +142,11 @@ export function PlayView({
   const zoneTargets = ctl === 'both' || ctl === 'target';
   const focus = ctl === 'position' ? 'footwork' : focusPick;
   const autoMeet = trainer === 'selection' || ctl === 'target';
+  /** Quick play (zone game, you control both): move, then tap a zone to meet the ball and hit it in one go. */
+  const quick = game && ctl === 'both';
   const [reviewIdx, setReviewIdx] = useState<number | null>(null);
   const [autoPlay, setAutoPlay] = useState(false);
-  const [autoReview, setAutoReview] = useState(true);
+  const [autoReview, setAutoReview] = useState(false);
   const [firstServer, setFirstServer] = useState<'you' | 'opp' | 'random'>('you');
   const [zonePick, setZonePick] = useState<ZoneId | null>(null);
   // Live placement ratings this visit, per persona.
@@ -256,7 +259,7 @@ export function PlayView({
     setShot(null);
     setCellId(null);
     setZonePick(null);
-    if (next.phase === 'decide' || next.phase === 'ready' || next.phase === 'serve') setLiveResult(null);
+    if (next.phase === 'decide' || next.phase === 'ready' || next.phase === 'serve' || next.phase === 'position') setLiveResult(null);
     setReviewIdx(null);
     setAutoPlay(false);
     // Point over: replay it decision by decision (game trainers, when the toggle is on).
@@ -293,17 +296,37 @@ export function PlayView({
       ),
     );
   const hit = () => activeOpt && cellId && apply(playYourShot(rally, activeOpt.shot, cellId));
-  /** Placement trainer: the engine plays its natural stroke at the centre of your zone. */
+  /** Your natural stroke on a ball (the zone game plays it for you). */
+  const naturalOption = (st: RallyState) => {
+    if (!st.ball) return null;
+    const nat = autoShot({ hitterY: st.ball.contact.y, wing: st.ball.wing, volleying: st.ball.volleying, heightM: st.ball.incoming.heightM, footwork: st.ball.footwork });
+    const opts = yourOptions(st, hintLens);
+    return opts.find((o) => o.shot === nat) ?? opts[0] ?? null;
+  };
+  /** Placement trainer: the engine plays its natural stroke at your zone; graded and logged. */
+  const zoneShot = (st: RallyState, zoneId: ZoneId) => {
+    const opt = naturalOption(st);
+    if (!opt) return null;
+    const maps = lensMapsFor(st, opt.shot);
+    const r = gradePlacement(maps, zoneById(zoneId).center, zoneGrid);
+    const aimCell = zoneValues(maps[GRADING_LENS], zoneGrid).find((zv) => zv.zone.id === zoneId)!.aim;
+    record(liveCategory(st), r.grade, 'placement');
+    if (!replaying) setZoneLog((l) => [...l, { archetype: st.archetype, rating: r.rating, grade: r.grade }]);
+    return { next: playYourShot(st, opt.shot, aimCell.cell.id, { zone: zoneLabel(zoneId) }), r };
+  };
   const hitZone = () => {
-    if (!zonePick || !autoOpt) return;
-    const maps = lensMapsFor(rally, autoOpt.shot);
-    const r = gradePlacement(maps, zoneById(zonePick).center, zoneGrid);
-    const aim = zoneValues(maps[GRADING_LENS], zoneGrid).find((zv) => zv.zone.id === zonePick)!.aim;
-    record(liveCategory(rally), r.grade, 'placement');
-    if (!replaying) setZoneLog((l) => [...l, { archetype: rally.archetype, rating: r.rating, grade: r.grade }]);
-    const next = playYourShot(rally, autoOpt.shot, aim.cell.id, { zone: zoneLabel(zonePick) });
-    apply(next);
-    setLiveResult({ kind: 'placement', r });
+    if (!zonePick) return;
+    const res = zoneShot(rally, zonePick);
+    if (!res) return;
+    apply(res.next);
+    setLiveResult({ kind: 'placement', r: res.r });
+  };
+  /** Quick play: meet the ball where you stand and hit the tapped zone. Out of reach loses the point. */
+  const meetAndHit = (zoneId: ZoneId) => {
+    const met = confirmPosition(rally, recoveryPos);
+    const res = met.phase === 'decide' ? zoneShot(met, zoneId) : null;
+    apply(res ? res.next : met);
+    if (res) setLiveResult({ kind: 'placement', r: res.r });
   };
   /** Selection trainer: your intent becomes a stroke and target; the make chance comes from the selection model. */
   const playIntent = (intent: Intent) => {
@@ -395,6 +418,10 @@ export function PlayView({
   // Zone game: the zone their ball was aimed at, on your half.
   const theirShot = step ? (step.kind === 'meet' ? rally.shots[step.shotIndex] : undefined) : rally.phase === 'position' ? lastOppShot(rally) : undefined;
   const theirZone = game && theirShot?.by === 'opp' && theirShot.shot !== 'serve' ? (nearZoneAt(theirShot.target, zoneGrid)?.id ?? null) : null;
+  // Zone game: the tactical position you're hitting from, and the spot your aim stands for.
+  const tacticalFrom = step ? (step.kind === 'recover' ? null : step.you) : rally.phase === 'position' ? (recoveryPos ?? rally.you) : rally.phase === 'decide' && rally.ball ? rally.ball.contact : null;
+  const tactical = game && zoneTargets && tacticalFrom ? positionAt(tacticalFrom) : null;
+  const aimSpot = zonePick && rally.phase === 'decide' && rally.ball ? spotTag(zoneById(zonePick), rally.ball.contact) : '';
   const servingPoint = rally.server === 'you' && rally.start === 'serve';
   const aimIn = aim && rally.phase === 'serve' ? yourServeInProb(aim, rally.side, serveStyle) : null;
   const aimType = aim ? classifyServe(aim) : null;
@@ -432,11 +459,12 @@ export function PlayView({
         : rally.phase === 'position' && inc
           ? {
               note: preview ? (preview.reachable ? `${preview.wing === 'forehand' ? 'Forehand' : 'Backhand'} at ${preview.heightM.toFixed(1)} m` : preview.problem) : 'Tap where you meet the ball.',
-              label: preview?.reachable ? 'Play it ▸' : 'Play anyway ▸',
+              label: quick ? 'Tap a target' : preview?.reachable ? 'Play it ▸' : 'Play anyway ▸',
               onClick: setPosition,
+              disabled: quick,
             }
           : rally.phase === 'decide' && zoneTargets
-            ? { note: zonePick ? `Aim: ${zoneLabel(zonePick)}` : `Tap one of the ${zoneCount} zones on their side.`, label: zonePick ? 'Hit ▸' : 'Pick a zone', onClick: hitZone, disabled: !zonePick }
+            ? { note: zonePick ? `Aim: ${zoneLabel(zonePick)}${aimSpot ? ` · ${aimSpot}` : ''}` : tactical ? `${tactical.label}: look for ${tactical.spots.join(', ')}` : `Tap one of the ${zoneCount} zones on their side.`, label: zonePick ? 'Hit ▸' : 'Pick a zone', onClick: hitZone, disabled: !zonePick }
             : rally.phase === 'decide' && trainer === 'selection'
               ? null
               : rally.phase === 'decide'
@@ -453,7 +481,7 @@ export function PlayView({
                       onClick: carryOn,
                     }
                   : rally.phase === 'recover'
-                    ? { note: 'Drag YOU inside the blue circle.', label: 'Ready ▸', onClick: ready }
+                    ? { note: quick ? 'Drag YOU and let go to recover.' : 'Drag YOU inside the blue circle.', label: quick ? 'Stay ▸' : 'Ready ▸', onClick: ready }
                     : rally.phase === 'over' && rally.result
                       ? {
                           alt: { label: 'Review', onClick: () => (setAutoPlay(false), setReviewIdx(0)) },
@@ -561,7 +589,7 @@ export function PlayView({
           {game && (
             <Section title="After each point">
               <Toggle checked={autoReview} onChange={setAutoReview}>
-                Replay the point when it ends: each decision, what it cost and why
+                Start the replay automatically when a point ends (otherwise tap Review)
               </Toggle>
             </Section>
           )}
@@ -612,13 +640,15 @@ export function PlayView({
                 : null
               : !zoneTargets
               ? null
-              : rally.phase === 'decide'
-                ? { grid: zoneGrid, picked: zonePick, ratings: null }
+              : rally.phase === 'decide' || (quick && rally.phase === 'position')
+                ? { grid: zoneGrid, picked: rally.phase === 'decide' ? zonePick : null, ratings: null }
                 : liveResult?.kind === 'placement' && (rally.phase === 'recover' || rally.phase === 'over')
                   ? { grid: liveResult.r.zones[0]?.zone.grid ?? zoneGrid, picked: liveResult.r.zone?.zone.id ?? null, ratings: liveResult.r.zones }
                   : null
           }
           onPickZone={zoneTargets && rally.phase === 'decide' ? setZonePick : undefined}
+          onMeetAndHit={quick && !step && rally.phase === 'position' ? meetAndHit : undefined}
+          onRecoverDrop={quick && !step ? (p) => apply(confirmRecovery(rally, p)) : undefined}
           guides={game && ctl !== 'target'}
           zoneNotes={
             step?.zones
@@ -626,6 +656,7 @@ export function PlayView({
               : undefined
           }
           theirZones={theirZone ? { grid: zoneGrid, picked: theirZone } : null}
+          positions={game && zoneTargets && (tactical || step) ? { active: tactical?.id ?? null } : null}
         />
       </section>
 
@@ -720,10 +751,18 @@ export function PlayView({
                 </div>
               </div>
               <PreviewBox preview={preview} />
+              {quick && tactical && (
+                <p className="rounded-md border border-sky-400/25 bg-sky-400/5 px-2 py-1.5 text-xs text-slate-300">
+                  <b className="text-sky-200">{tactical.label} position</b> · {tactical.goal.toLowerCase()}. {tactical.plan}
+                </p>
+              )}
+              {quick && (
+                <p className="text-xs font-medium text-amber-200">Then tap a target zone on their side: you meet the ball where you stand and hit it there. Out of reach loses the point.</p>
+              )}
               <div className="flex gap-2">
                 {!coachHints && <SecondaryButton onClick={() => setShowPosHint((h) => !h)}>{showPosHint ? 'Hide hint' : 'Show hint'}</SecondaryButton>}
                 {showPosHint && posHint && <SecondaryButton onClick={() => setRecoveryPos(posHint)}>Go to hint</SecondaryButton>}
-                <PrimaryButton onClick={setPosition}>{preview?.reachable ? 'Play it from here ▸' : 'Play it anyway ▸'}</PrimaryButton>
+                {!quick && <PrimaryButton onClick={setPosition}>{preview?.reachable ? 'Play it from here ▸' : 'Play it anyway ▸'}</PrimaryButton>}
               </div>
             </Card>
           )}
@@ -739,11 +778,17 @@ export function PlayView({
               <p className="text-xs text-slate-400">
                 Your stroke: <b className="text-white">{resolveShotModel(autoOpt.shot, rally.youProfile).label}</b> (auto). Watch where they are standing.
               </p>
+              {tactical && (
+                <p className="rounded-md border border-sky-400/25 bg-sky-400/5 px-2 py-1.5 text-xs text-slate-300">
+                  <b className="text-sky-200">{tactical.label} position</b> · {tactical.goal.toLowerCase()}. {tactical.plan}
+                </p>
+              )}
               {rally.archetype !== 'all-court' && <GamePlan archetype={rally.archetype} />}
               <p className={`text-xs ${zonePick ? 'text-slate-300' : 'font-medium text-amber-200'}`}>
                 {zonePick ? (
                   <>
                     Aim: <b className="text-white">{zoneLabel(zonePick)}</b>
+                    {aimSpot && <span className="text-amber-200"> · {aimSpot}</span>}
                   </>
                 ) : (
                   `↑ Tap one of the ${zoneCount} zones on their side.`

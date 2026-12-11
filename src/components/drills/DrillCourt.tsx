@@ -4,7 +4,7 @@ import { clampToBounds, type Vec2 } from '../../engine/courtGeometry';
 import { POSITION_TOL, positioningAnswer, type PositioningAnswer } from '../../engine/drills/positioning';
 import { incomingBadge, opponentAt, type DrillScenario } from '../../engine/drills/scenarios';
 import type { TrainerId } from '../../engine/drills/tracker';
-import { zoneAt, type ZoneGridId, type ZoneRating } from '../../engine/drills/zones';
+import { DEFAULT_ZONE_GRID, zoneAt, type ZoneGridId, type ZoneRating } from '../../engine/drills/zones';
 import { DistanceGuides, DistanceTag, ServeLanes, SpotReadout, ZoneGrid } from '../courtAids';
 import { AngleLabel, CourtLinesAndNet, CourtSurface, PlayerMarker, S, useTextScale, capture, makeView, pointerToWorld } from '../courtDraw';
 import type { DisplaySettings } from '../heatmapColors';
@@ -27,7 +27,7 @@ interface Props {
   grid?: ZoneGridId;
 }
 
-export function DrillCourt({ trainer, scenario: s, display, pick, onPick, committed, positioning, placement, grid = 'big' }: Props) {
+export function DrillCourt({ trainer, scenario: s, display, pick, onPick, committed, positioning, placement, grid = DEFAULT_ZONE_GRID }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const uid = useId().replace(/:/g, '');
   const [dragging, setDragging] = useState(false);

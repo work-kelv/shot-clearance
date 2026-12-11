@@ -17,8 +17,7 @@ interface Props {
 
 const TABS = [
   ['sandbox', 'Sandbox', 'Sandbox'],
-  ['positioning', 'Positioning', 'Position'],
-  ['placement', 'Placement', 'Place'],
+  ['placement', 'Position & Placement', 'Pos & Place'],
   ['selection', 'Shot Selection', 'Shots'],
   ['play', 'Tactical Rally', 'Rally'],
   ['log', 'Session Log', 'Log'],
@@ -41,7 +40,7 @@ export function MobileNav({ view, onView }: { view: AppView; onView: (v: AppView
       aria-label="Mode"
       className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[var(--panel-bg,#0f1c18)]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
     >
-      <div role="tablist" className="mx-auto grid max-w-xl grid-cols-6">
+      <div role="tablist" className="mx-auto grid max-w-xl grid-cols-5">
         {TABS.map(([id, , short]) => {
           const on = view === id;
           return (

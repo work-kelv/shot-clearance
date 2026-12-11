@@ -12,6 +12,7 @@ import { FOOTWORK_LABEL } from '../shotModels';
 import type { PathStage, PositionGrade } from './ballPath';
 import { GRADING_LENS, PLAY_TUNING, yourOptions, type BallToPlay, type RallyState } from './rally';
 import { bestZone, cellsInZone, rateZones, zoneAt, type ZoneGridId, type ZoneRating } from '../drills/zones';
+import { playbookNote } from '../drills/tactics';
 
 export type ReviewKind = 'meet' | 'shot' | 'recover';
 export type ReviewSeverity = 'good' | 'minor' | 'costly';
@@ -186,6 +187,11 @@ export function reviewPoint(state: RallyState, grid: ZoneGridId): ReviewStep[] {
         }
       }
       if (tags[0] === 'unlucky' || tags[0] === 'winner' || tags[0] === 'good-choice') severity = 'good';
+      // The 7-spot playbook for where you hit from (a vocabulary, not the grade). Only on grids with spots.
+      if (mine?.zone.spot || best.zone.spot) {
+        const pb = playbookNote(mine?.zone ?? null, s.ctx.ball.contact);
+        detail += ` ${pb.text}`;
+      }
       steps.push({
         kind: 'shot',
         shotIndex: i,

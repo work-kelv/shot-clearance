@@ -484,7 +484,13 @@ function opponentHits(state: RallyState, feed = false): RallyState {
   let chosen = feed ? option.heatmap.best : pickCell(rng, option.heatmap.cells, T);
   if (!feed && state.oppZoneGrid) {
     // Zone game: they pick a zone like you do, then the ball lands somewhere inside it.
-    const zv = zoneValues(option.heatmap, state.oppZoneGrid);
+    // In a big zone (the 7-spot T, deep middle) a player aims at its better part: its best 30 cells,
+    // about a Medium zone's worth. Zones are compared on the cells they would actually aim at.
+    const zv = zoneValues(option.heatmap, state.oppZoneGrid).map((z) => {
+      const inside = cellsInZone(option.heatmap, z.zone);
+      const pool = inside.length > 30 ? [...inside].sort((a, b) => b.score - a.score).slice(0, 30) : inside;
+      return { ...z, pool, score: pool.length ? pool.reduce((t, c) => t + c.score, 0) / pool.length : z.score };
+    });
     const zMax = Math.max(...zv.map((z) => z.score));
     const w = zv.map((z) => Math.exp((z.score - zMax) / T));
     let u = rng.next() * w.reduce((a, b) => a + b, 0);
@@ -496,8 +502,7 @@ function opponentHits(state: RallyState, feed = false): RallyState {
         break;
       }
     }
-    const inside = cellsInZone(option.heatmap, pickZ.zone);
-    chosen = inside.length ? pickCell(rng, inside, T * 2.5) : pickZ.aim;
+    chosen = pickZ.pool.length ? pickCell(rng, pickZ.pool, T * 2.5) : pickZ.aim;
   }
   const outcome = feed ? 'in' : rollOutcome(rng, scaleMiss(chosen, returning ? 1 : (arch.missScale ?? 1)));
   const model = resolveShotModel(option.shot, state.oppProfile);

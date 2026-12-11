@@ -1,24 +1,25 @@
 /** Trainer settings shared by the live and scenario modes: opponent persona and target-zone size. */
 import { useState } from 'react';
 import { ARCHETYPES, ARCHETYPE_ORDER, type Archetype } from '../../engine/rally/archetypes';
-import { ZONE_GRIDS, ZONE_GRID_ORDER, type ZoneGridId } from '../../engine/drills/zones';
+import { DEFAULT_ZONE_GRID, ZONE_GRIDS, ZONE_GRID_ORDER, isZoneGrid, type ZoneGridId } from '../../engine/drills/zones';
 import { Section, Segmented } from '../ui';
+import { POSITIONS, SPOTS } from '../../engine/drills/tactics';
 
-const GRID_KEY = 'shot-clearance.zoneGrid';
+// v3: two grids, Spots (default) and Target.
+const GRID_KEY = 'shot-clearance.zoneGrid.v3';
 
 function readGrid(): ZoneGridId {
   try {
     const v = localStorage.getItem(GRID_KEY);
-    return v === 'big' || v === 'fine' ? v : 'medium';
+    return isZoneGrid(v) ? v : DEFAULT_ZONE_GRID;
   } catch {
-    return 'medium';
+    return DEFAULT_ZONE_GRID;
   }
 }
 
 /** The placement zone size, remembered between visits. */
 export function useZoneGrid(): [ZoneGridId, (g: ZoneGridId) => void] {
   const [grid, setGrid] = useState<ZoneGridId>(readGrid);
-  // Medium (12) is the default.
   const set = (g: ZoneGridId) => {
     setGrid(g);
     try {
@@ -33,8 +34,9 @@ export function useZoneGrid(): [ZoneGridId, (g: ZoneGridId) => void] {
 export function ZoneGridSection({ grid, onGrid }: { grid: ZoneGridId; onGrid: (g: ZoneGridId) => void }) {
   return (
     <Section title="Target zones">
-      <Segmented value={grid} options={ZONE_GRID_ORDER.map((g) => ({ id: g, label: ZONE_GRIDS[g].label }))} onChange={onGrid} />
+      <Segmented value={grid} options={ZONE_GRID_ORDER.map((g) => ({ id: g, label: ZONE_GRIDS[g].name }))} onChange={onGrid} />
       <p className="mt-1.5 text-[11px] leading-snug text-slate-500">{ZONE_GRIDS[grid].blurb}</p>
+      <Playbook />
     </Section>
   );
 }
@@ -114,5 +116,29 @@ export function CompactPickers({
         </select>
       )}
     </div>
+  );
+}
+
+/** The 7 attack spots (where the ball goes) and the 5 tactical positions (where you hit from). */
+export function Playbook() {
+  return (
+    <details className="mt-2 rounded-md border border-slate-700/60 px-2 py-1.5 text-[11px] leading-snug text-slate-400">
+      <summary className="cursor-pointer font-semibold text-slate-300">Playbook: spots and positions</summary>
+      <p className="mt-1.5 text-slate-500">Spots are where the ball goes TO; positions are where you hit FROM. The numbers follow the 7 Shot Tennis spots; the zone ratings still decide what was best on each ball.</p>
+      <ul className="mt-1.5 space-y-1">
+        {SPOTS.map((s) => (
+          <li key={s.id}>
+            <b className="text-amber-200">{s.id}</b> <b className="text-slate-200">{s.name}</b> · {s.where.toLowerCase()}. {s.why}
+          </li>
+        ))}
+      </ul>
+      <ul className="mt-2 space-y-1">
+        {POSITIONS.map((p) => (
+          <li key={p.id}>
+            <b className="text-sky-200">{p.label}</b> <span className="text-slate-500">({p.id === 'deep' ? `${p.from.toFixed(1)} m+` : `${p.from.toFixed(1)}–${p.to.toFixed(1)} m`} from the net)</span> · look for <b className="text-amber-200">{p.spots.join(', ')}</b>. {p.plan}
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
