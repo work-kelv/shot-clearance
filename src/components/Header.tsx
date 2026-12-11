@@ -19,7 +19,7 @@ interface Props {
 
 const TABS = [
   ['today', 'Today', 'Today'],
-  ['sandbox', 'Explore', 'Explore'],
+  ['sandbox', 'Learn', 'Learn'],
   ['train', 'Train', 'Train'],
   ['play', 'Match', 'Match'],
   ['log', 'Progress', 'Progress'],

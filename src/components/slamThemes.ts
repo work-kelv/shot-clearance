@@ -5,7 +5,7 @@
  */
 export type SlamTheme = 'ao' | 'rg' | 'wimbledon' | 'uso';
 
-export const DEFAULT_THEME: SlamTheme = 'ao';
+export const DEFAULT_THEME: SlamTheme = 'wimbledon';
 
 interface ThemeSpec {
   label: string;
